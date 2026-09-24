@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}{{ case.slug }}, propagation{% endblock %}
+{% block content %}
+<p class="muted"><a href="/trace">Propagation</a> / {{ case.slug }}</p>
+<h2>{{ case.slug }}</h2>
+<p class="sub wrap">Origin: <a href="{{ case.origin_url }}" target="_blank" rel="noopener">{{ case.origin_url }}</a> (archiver capture {{ case.origin_capture_id }}), created {{ case.created_at }}.</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Find pickups</h3>
+<form method="post" action="/trace/{{ case.slug }}/search">
+  <label>Search terms, one per line (quote exact phrases)</label>
+  <textarea name="terms" rows="4" style="width:100%">AI Chinese ship nuclear
+"almost started a war"</textarea>
+  <div class="row" style="margin-top:8px">
+    <div><label>Languages</label><input type="text" name="langs" value="en,zh,zh-TW" style="min-width:120px"></div>
+    <div><label>Days</label><input type="number" name="days" value="7" style="min-width:70px"></div>
+    <div><button>Search providers</button></div>
+  </div>
+</form>
+</div>
+<div class="card">
+<h3 style="margin-top:0">Build</h3>
+<div class="actions">
+  <form method="post" action="/trace/{{ case.slug }}/capture" class="inline"><button>Capture all pickups</button></form>
+  <form method="post" action="/trace/{{ case.slug }}/ledger" class="inline row"><input type="hidden" name="min_shared" value="2"><button class="quiet">Build ledger</button></form>
+  <form method="post" action="/trace/{{ case.slug }}/timeline" class="inline"><button class="quiet">Write timeline</button></form>
+  <form method="post" action="/trace/{{ case.slug }}/report" class="inline"><button class="quiet">Write report</button></form>
+</div>
+<form method="post" action="/trace/{{ case.slug }}/import" enctype="multipart/form-data" class="row" style="margin-top:8px">
+  <div><label>Import a refused pickup: URL</label><input type="url" name="url" class="wide" required></div>
+  <div><label>Saved HTML</label><input type="file" name="file" accept=".html,.htm" required></div>
+  <div><button class="quiet">Import</button></div>
+</form>
+</div>
+</div>
+
+<h3>Timeline ({{ pickups|length }} pickups)</h3>
+{% if timeline %}
+<table><tr><th>First seen (UTC)</th><th>Lang</th><th>Country</th><th>Outlet</th><th>URL</th><th>Wire</th><th>Captured</th></tr>
+{% for r in timeline %}<tr><td class="mono">{{ r.first_seen_utc }}</td><td>{{ r.lang }}</td><td>{{ r.country }}</td><td>{{ r.outlet }}</td><td class="wrap"><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.url }}</a></td><td>{{ 'yes' if r.is_wire else '' }}</td><td>{{ r.captured }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No pickups yet. Run a search.</p>{% endif %}
+
+<h3>Ledger {% if kind_counts %}<span class="muted" style="font-size:13px">{% for k, n in kind_counts.items() %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</h3>
+{% if recurring %}
+<div class="card"><strong>Recurring additions</strong> <span class="muted">(entity, number of pickups; candidates, not findings)</span><br>
+{% for norm, n in recurring %}<span class="tag warn">{{ norm }} ×{{ n }}</span> {% endfor %}</div>
+{% endif %}
+{% if by_pickup %}
+<p class="muted">Showing up to {{ row_cap }} rows per pickup; the written report has all of them.</p>
+{% for p in pickups %}{% if p.id in by_pickup %}
+<div class="card">
+<strong class="wrap">{{ p.outlet }} ({{ p.lang }}, {{ p.country }})</strong> <a class="muted" href="{{ p.url }}" target="_blank" rel="noopener">open</a>
+<table style="margin-top:6px"><tr><th>Kind</th><th>Pickup sentence</th><th>Detail</th></tr>
+{% for r in by_pickup[p.id][:row_cap] %}<tr><td><span class="tag {{ {'addition':'warn','omission':'','attribution_change':'bad','quote_not_in_origin':'bad','manual_comparison_required':''}.get(r.kind, '') }}">{{ r.kind }}</span></td><td class="wrap">{{ r.pickup_sentence or '' }}</td><td class="wrap">{{ r.detail or '' }}</td></tr>{% endfor %}
+</table>
+{% if by_pickup[p.id]|length > row_cap %}<p class="muted">and {{ by_pickup[p.id]|length - row_cap }} more rows in the report.</p>{% endif %}
+</div>
+{% endif %}{% endfor %}
+{% else %}<p class="muted">No ledger yet. Capture pickups, then build the ledger.</p>{% endif %}
+
+<h3>Origin claims ({{ claims|length }})</h3>
+{% if claims %}
+<table><tr><th>#</th><th>Claim</th><th>Entities</th></tr>
+{% for c in claims %}<tr><td>{{ c.claim_id }}</td><td class="wrap">{{ c.text }}</td><td class="muted wrap mono" style="font-size:12px">{{ c.entities_json }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No claims extracted.</p>{% endif %}
+{% endblock %}

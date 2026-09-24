@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Propagation, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Propagation tracer</h2>
+<p class="sub">One origin article, its pickups across languages and countries, and a mutation ledger of what changed. The ledger is a candidate list for human verification, not a finding.</p>
+<div class="card">
+<form method="post" action="/trace/new" enctype="multipart/form-data" class="row">
+  <div><label>Origin URL</label><input type="url" name="origin_url" class="wide" required></div>
+  <div><label>Slug</label><input type="text" name="slug" placeholder="cnn-ai-ship" required></div>
+  <div><label>Saved copy (only if the site refuses fetches)</label><input type="file" name="file" accept=".html,.htm"></div>
+  <div><button>New case</button></div>
+</form>
+</div>
+<p class="muted">Providers: {% for name, ok, reason in providers %}<span class="tag {{ 'ok' if ok else '' }}">{{ name }}{% if not ok %}: {{ reason }}{% endif %}</span> {% endfor %}</p>
+{% if cases %}
+<table><tr><th>Slug</th><th>Origin</th><th class="num">Claims</th><th class="num">Pickups</th><th>Created (UTC)</th></tr>
+{% for c in cases %}<tr><td><a href="/trace/{{ c.slug }}">{{ c.slug }}</a></td><td class="wrap">{{ c.origin_url }}</td><td class="num">{{ c.n_claims if 'n_claims' in c.keys() else '' }}</td><td class="num">{{ c.n_pickups if 'n_pickups' in c.keys() else '' }}</td><td class="mono">{{ c.created_at }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No cases yet.</p>{% endif %}
+{% endblock %}
