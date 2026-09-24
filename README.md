@@ -16,6 +16,7 @@ ttw-toolkit/
   tools/official_watch/     tool 4: official source watcher (ttw-watch)
   tools/propagation_tracer/ tool 5: story propagation tracer (ttw-trace)
   tools/app/                local web app over all of the above (ttw-app)
+  tools/mcp/                MCP server for the Claude desktop app (ttw-mcp)
   tests/               ttw_core tests and fixtures (offline only)
   data/                evidence store (raw, text, db are gitignored; reports are committed)
 ```
@@ -39,6 +40,9 @@ uv run ttw-app
 
 It serves http://127.0.0.1:8765/ (localhost only) with one page per tool, a job
 queue for long commands, and a reader for every report. See [tools/app](tools/app/README.md).
+
+To use the toolkit from a normal chat in the Claude desktop app, register the MCP
+server described in [tools/mcp](tools/mcp/README.md); it runs locally over stdio.
 
 ## Conventions
 
@@ -73,6 +77,7 @@ uv run ruff check .
 | [reddit-collector](tools/reddit_collector/README.md) | `ttw-reddit` | built (live use needs research credentials) |
 | [propagation-tracer](tools/propagation_tracer/README.md) | `ttw-trace` | built |
 | [app](tools/app/README.md) | `ttw-app` | built |
+| [mcp](tools/mcp/README.md) | `ttw-mcp` | built |
 
 ## License
 

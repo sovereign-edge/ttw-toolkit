@@ -1,0 +1,167 @@
+"""ttw-mcp: a local stdio MCP server that exposes the toolkit to the Claude app.
+
+Register it in Claude Desktop's connector settings (see README). Everything runs on
+this machine; the server never listens on a network port.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from mcp.server.mcpserver import MCPServer
+
+from ttw_mcp import __version__, tools
+
+INSTRUCTIONS = """ttw-toolkit: an OSINT research toolkit for a one-person publication.
+All timestamps are UTC. Every fetch is stored as evidence (raw bytes, SHA-256, extracted
+text) under the toolkit's data directory; nothing is retried aggressively and sites that
+refuse automated access are recorded as refusals, not worked around. Reports are Markdown.
+Tools are grouped by prefix: archive_ (was a page edited?), bsky_ (Bluesky monitoring),
+watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
+credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
+mutation ledger; candidates for human verification, not findings), reports_/report_.
+Network tools can take from seconds to minutes because of the per-host rate limiter."""
+
+# (function, description). Order is the order shown to the model.
+TOOLS: list[tuple[Callable, str]] = [
+    (
+        tools.toolkit_status,
+        "Counts across all tools, data directory, and which research credentials are present.",
+    ),
+    (
+        tools.reports_list,
+        "List the Markdown reports written by the tools, optionally for one tool (archiver, bsky-monitor, official-watch, reddit-collector, propagation-tracer).",
+    ),
+    (tools.report_read, "Read one report by tool and file name, as written."),
+    (
+        tools.archive_add,
+        "Track a URL: capture it now (raw bytes, SHA-256, extracted text), record its earliest Wayback snapshot, optionally re-capture on an interval like 6h.",
+    ),
+    (
+        tools.archive_capture,
+        "Capture a tracked URL now (by exact URL or numeric id) and diff its text against the previous capture.",
+    ),
+    (
+        tools.archive_list,
+        "List tracked URLs with capture counts and whether their text has changed.",
+    ),
+    (
+        tools.archive_diff,
+        "Unified diff of extracted article text between two captures (default previous versus latest). Changes over 20 characters are flagged.",
+    ),
+    (
+        tools.archive_wayback,
+        "Submit a tracked URL to the Internet Archive's Save Page Now and record the snapshot URL.",
+    ),
+    (
+        tools.archive_import,
+        "Import a browser-saved HTML file as a manual capture of a URL, optionally backdated (ISO 8601 UTC).",
+    ),
+    (tools.archive_run_due, "Capture every tracked URL whose interval has elapsed."),
+    (
+        tools.archive_report,
+        "Markdown timeline of captures, diffs and Wayback snapshots for one tracked URL; also written to the reports directory.",
+    ),
+    (tools.bsky_watchlist, "Show Bluesky watchlist sets: search terms and accounts."),
+    (tools.bsky_add_term, "Add a Bluesky search query to a named set."),
+    (tools.bsky_add_account, "Add a Bluesky account handle to a named set (its DID is resolved)."),
+    (
+        tools.bsky_pull,
+        "Fetch matching Bluesky posts and watched accounts' feeds for a set (or all) since a window like 24h, and store them with engagement.",
+    ),
+    (
+        tools.bsky_snapshot,
+        "Re-read engagement counts for stored posts from the last N days (time series).",
+    ),
+    (tools.bsky_thread, "Capture a full Bluesky thread from an at:// URI or bsky.app URL."),
+    (
+        tools.bsky_posts,
+        "Table of stored Bluesky posts with latest engagement for a set and window.",
+    ),
+    (
+        tools.bsky_digest,
+        "Markdown digest for a set and window: new posts by term, top ten, watched accounts, movers, posts-per-hour sparkline. Also written to reports.",
+    ),
+    (
+        tools.watch_sources,
+        "List official sources (ministry, White House, Pentagon, State, Xinhua indexes) with verification state and last error.",
+    ),
+    (
+        tools.watch_run,
+        "Poll enabled official sources for new items, capture and archive them, and scan for alert keywords. force=true ignores poll intervals; source= limits to one source.",
+    ),
+    (tools.watch_alert_rules, "List alert keywords and regexes."),
+    (tools.watch_add_alert, "Add an alert keyword (or /regex/) with lang zh, en or any."),
+    (tools.watch_alert_hits, "Alert hits in a window with the matching sentence quoted."),
+    (tools.watch_items, "New official items first seen in a window, optionally for one source."),
+    (
+        tools.watch_pair_check,
+        "Compare the Chinese and English editions of a paired source (default mfa) for items present in one and not the other.",
+    ),
+    (
+        tools.watch_digest,
+        "Markdown digest of new official items, alert hits, edition gaps and failed sources. Also written to reports.",
+    ),
+    (
+        tools.reddit_status,
+        "Whether Reddit research credentials are present and what to set if not.",
+    ),
+    (
+        tools.reddit_search,
+        "Search Reddit posts (comma separated subreddits, window like 7d) and store them with a score snapshot. fixtures=true uses sample data instead of the API.",
+    ),
+    (tools.reddit_thread, "Fetch and store a Reddit thread with its full comment tree and scores."),
+    (
+        tools.reddit_track,
+        "Track a Reddit thread so reddit_run re-snapshots its scores and new comments on an interval.",
+    ),
+    (tools.reddit_run, "Snapshot every tracked Reddit thread that is due."),
+    (
+        tools.reddit_report,
+        "Markdown report for one Reddit thread: score history, top comments, comments with URLs or numbers, first-hand-knowledge claims flagged for review. Anonymised by default.",
+    ),
+    (
+        tools.reddit_digest,
+        "Markdown digest across tracked Reddit threads for a window. Anonymised by default.",
+    ),
+    (tools.trace_cases, "List propagation cases."),
+    (
+        tools.trace_new,
+        "Start a propagation case: capture the origin article and extract its claims with spaCy. import_file gives a saved copy if the site refuses fetches.",
+    ),
+    (
+        tools.trace_search,
+        "Find pickups of a case's story via GDELT (and NewsAPI or MediaCloud if keys are set). terms: one per line, quote exact phrases; langs: comma separated (en, zh, zh-TW).",
+    ),
+    (tools.trace_add_pickup, "Register a pickup found by hand for a case."),
+    (tools.trace_capture, "Fetch and store every found pickup for a case, recording refusals."),
+    (
+        tools.trace_ledger,
+        "Build the mutation ledger for a case: additions, omissions, attribution changes, quotes not in origin. A candidate list for human verification, not a finding.",
+    ),
+    (
+        tools.trace_timeline,
+        "Markdown timeline of pickups by first-seen hour, language, country, outlet and wire flag; CSV written alongside.",
+    ),
+    (tools.trace_report, "Full Markdown propagation report for a case. Also written to reports."),
+]
+
+
+def build_server() -> MCPServer:
+    server = MCPServer(
+        name="ttw-toolkit",
+        title="TTW research toolkit",
+        instructions=INSTRUCTIONS,
+        version=__version__,
+    )
+    for fn, description in TOOLS:
+        server.tool(name=fn.__name__, description=description)(fn)
+    return server
+
+
+def main() -> None:
+    build_server().run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

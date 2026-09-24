@@ -36,7 +36,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP", "B"]
-per-file-ignores = { "tests/**" = ["E501"], "tools/*/tests/**" = ["E501"], "tools/app/**" = ["B008"] }
+per-file-ignores = { "tests/**" = ["E501"], "tools/*/tests/**" = ["E501"], "tools/app/**" = ["B008"], "tools/mcp/**" = ["E501"] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "tools"]

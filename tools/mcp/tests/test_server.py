@@ -1,0 +1,78 @@
+"""Offline tests: tool registration and the database-only tools against a temp data dir."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from ttw_mcp import tools
+from ttw_mcp.server import TOOLS, build_server
+
+
+@pytest.fixture
+def data_dir(tmp_path, monkeypatch):
+    d = tmp_path / "data"
+    (d / "reports" / "archiver").mkdir(parents=True)
+    (d / "reports" / "archiver" / "2026-09-24_x.md").write_text("# X\n\nbody\n", encoding="utf-8")
+    monkeypatch.setenv("TTW_DATA_DIR", str(d))
+    return d
+
+
+def test_every_tool_is_registered_with_a_description():
+    server = build_server()
+    listed = asyncio.run(server.list_tools())
+    names = {t.name for t in listed}
+    assert names == {fn.__name__ for fn, _ in TOOLS}
+    assert all(t.description for t in listed)
+    assert len(names) >= 40
+
+
+def test_status_and_reports(data_dir):
+    s = tools.toolkit_status()
+    assert "captures (all tools)" in s and "REDDIT_CLIENT_ID" in s and "—" not in s
+    assert "2026-09-24_x.md" in tools.reports_list()
+    assert tools.reports_list("bsky-monitor") == "No reports yet."
+    assert tools.report_read("archiver", "2026-09-24_x.md").startswith("# X")
+    assert "No such report" in tools.report_read("archiver", "../../ttw.db")
+
+
+def test_archive_import_and_report_without_network(data_dir, tmp_path):
+    saved = tmp_path / "saved.html"
+    saved.write_bytes(
+        b"<html lang='en'><body><article><p>"
+        + b"The vessel was boarded on Monday according to four sources. " * 8
+        + b"</p></article></body></html>"
+    )
+    out = tools.archive_import(
+        str(saved), "https://x.test/story", captured_at="2026-09-18T17:29:10Z"
+    )
+    assert out.startswith("[manual_import] capture 1")
+    assert "https://x.test/story" in tools.archive_list()
+    assert "only one capture" in tools.archive_diff("https://x.test/story")
+    report = tools.archive_report("https://x.test/story")
+    assert report.startswith("# Archive timeline") and "Written to" in report
+    assert "File not found" in tools.archive_import(
+        str(tmp_path / "missing.html"), "https://x.test/a"
+    )
+
+
+def test_bsky_and_watch_read_tools_on_empty_db(data_dir):
+    assert tools.bsky_watchlist() == "Watchlist is empty."
+    assert "No stored posts" in tools.bsky_posts()
+    assert "No alert rules" in tools.watch_alert_rules()
+    assert "Alert rule #" in tools.watch_add_alert("hotline", "en")
+    assert "hotline" in tools.watch_alert_rules()
+    assert "No alert hits" in tools.watch_alert_hits()
+    assert tools.trace_cases() == "No cases."
+
+
+def test_reddit_fixture_search_and_report(data_dir):
+    out = tools.reddit_search(
+        '"AI" "Chinese ship" CNN', "r/worldnews, r/CredibleDefense", since="30d", fixtures=True
+    )
+    assert "| id |" in out and "r/" in out
+    first_id = out.splitlines()[2].split("|")[1].strip()
+    assert tools.reddit_thread(first_id, fixtures=True).startswith("Stored ")
+    report = tools.reddit_report(first_id, anonymise=True)
+    assert report.startswith("# Reddit thread report") and "user_1" in report
+    assert "credentials" in tools.reddit_status().lower()

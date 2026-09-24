@@ -1,0 +1,622 @@
+"""Plain functions behind the MCP tools. Each opens its own database connection and
+returns Markdown or plain text, never JSON, so the reader in Claude gets an answer.
+
+Every function is a thin wrapper over a tool's Python API; nothing here changes what
+the CLIs and the web app do or how evidence is stored.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+from ttw_core import USER_AGENT, paths, store
+from ttw_core.timeutil import format_interval, parse_interval
+
+# helpers ----------------------------------------------------------------------------
+
+
+def _conn() -> sqlite3.Connection:
+    conn = store.connect(paths.data_dir() / "ttw.db")
+    store.migrate(conn)
+    return conn
+
+
+def _since(text: str | None, default: int) -> int:
+    text = (text or "").strip()
+    return parse_interval(text) if text else default
+
+
+def _table(headers: list[str], rows: list[list[object]]) -> str:
+    from ttw_core.report import table
+
+    return table(headers, rows)
+
+
+def _report_link(path: Path) -> str:
+    return f"Written to {path}"
+
+
+def _md_with_header(body: str, params: dict, counts: dict, title: str) -> str:
+    lines = [f"# {title}", ""]
+    if params:
+        lines += ["Parameters: " + ", ".join(f"{k} = {v}" for k, v in params.items()), ""]
+    if counts:
+        lines += ["Counts: " + ", ".join(f"{k} = {v}" for k, v in counts.items()), ""]
+    return "\n".join(lines) + body
+
+
+# status and reports ----------------------------------------------------------------
+
+
+def toolkit_status() -> str:
+    conn = _conn()
+
+    def count(sql: str) -> int:
+        try:
+            return int(conn.execute(sql).fetchone()[0])
+        except sqlite3.OperationalError:
+            return 0
+
+    rows = [
+        ["captures (all tools)", count("SELECT COUNT(*) FROM captures")],
+        ["tracked URLs (archiver)", count("SELECT COUNT(*) FROM tracked_urls")],
+        [
+            "URLs with text changes",
+            count("SELECT COUNT(DISTINCT tracked_id) FROM text_diffs WHERE changed = 1"),
+        ],
+        ["Bluesky posts", count("SELECT COUNT(*) FROM bsky_posts")],
+        ["official items", count("SELECT COUNT(*) FROM watch_items")],
+        ["official alert hits", count("SELECT COUNT(*) FROM watch_alerts")],
+        ["Reddit posts", count("SELECT COUNT(*) FROM reddit_posts")],
+        ["propagation cases", count("SELECT COUNT(*) FROM trace_cases")],
+    ]
+    conn.close()
+    creds = {
+        "REDDIT_CLIENT_ID": "reddit-collector",
+        "REDDIT_CLIENT_SECRET": "reddit-collector",
+        "REDDIT_USER_AGENT": "reddit-collector",
+        "BSKY_RESEARCH_HANDLE": "bsky-monitor (optional)",
+        "NEWSAPI_KEY": "propagation-tracer (optional)",
+        "MEDIACLOUD_KEY": "propagation-tracer (optional)",
+    }
+    cred_rows = [[k, v, "set" if os.environ.get(k) else "missing"] for k, v in creds.items()]
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (
+        f"# ttw-toolkit status ({now})\n\n"
+        f"Data directory: {paths.data_dir()}\nUser agent: {USER_AGENT}\n\n"
+        + _table(["item", "count"], rows)
+        + "\n\nCredentials (read from the environment, never stored):\n\n"
+        + _table(["variable", "used by", "state"], cred_rows)
+    )
+
+
+def reports_list(tool: str | None = None) -> str:
+    base = paths.data_dir() / "reports"
+    rows = []
+    for path in sorted(base.glob("*/*")):
+        if not path.is_file() or (tool and path.parent.name != tool):
+            continue
+        mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rows.append([path.parent.name, path.name, mtime])
+    if not rows:
+        return "No reports yet."
+    return _table(["tool", "report", "written (UTC)"], rows)
+
+
+def report_read(tool: str, name: str) -> str:
+    base = (paths.data_dir() / "reports").resolve()
+    path = (base / tool / name).resolve()
+    if not str(path).startswith(str(base)) or not path.is_file():
+        return f"No such report: {tool}/{name}. Use reports_list to see what exists."
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+# archiver ---------------------------------------------------------------------------
+
+
+def _archiver():
+    from ttw_archiver.core import Archiver
+
+    return Archiver(conn=_conn(), data_dir=paths.data_dir())
+
+
+def _outcome_line(o) -> str:
+    status = o.status if o.status is not None else "-"
+    line = f"[{o.kind}] capture {o.capture_id} status={status} sha256={o.sha256[:12]}"
+    if o.changed is not None:
+        line += " changed=" + ("YES" if o.changed else "no")
+    if o.note:
+        line += f" ({o.note})"
+    if o.instruction:
+        line += "\n" + o.instruction
+    return line
+
+
+def archive_add(url: str, label: str | None = None, every: str | None = None) -> str:
+    if every:
+        parse_interval(every)
+    arch = _archiver()
+    tracked, outcome, earliest = arch.add(url, label=label, every=every)
+    lines = [f"Tracked #{tracked['id']} {url}" + (f" (re-capture every {every})" if every else "")]
+    lines.append(_outcome_line(outcome))
+    lines.append(
+        f"Earliest Wayback snapshot: {earliest.archived_at} {earliest.archive_url}"
+        if earliest
+        else "Earliest Wayback snapshot: none found"
+    )
+    return "\n".join(lines)
+
+
+def archive_capture(ref: str) -> str:
+    return _outcome_line(_archiver().capture(ref))
+
+
+def archive_list(changed_only: bool = False) -> str:
+    rows = _archiver().list_tracked(changed_only=changed_only)
+    if not rows:
+        return "Nothing tracked" + (" with changes." if changed_only else ".")
+    return _table(
+        ["id", "url", "label", "every", "captures", "changes", "last capture (UTC)", "last kind"],
+        [
+            [
+                r["id"],
+                r["url"],
+                r["label"] or "",
+                format_interval(r["interval_seconds"]) if r["interval_seconds"] else "manual",
+                r["n_captures"],
+                r["n_changed"],
+                r["last_capture_at"] or "",
+                r["last_kind"] or "",
+            ]
+            for r in rows
+        ],
+    )
+
+
+def archive_diff(ref: str, from_id: int | None = None, to_id: int | None = None) -> str:
+    try:
+        d = _archiver().diff(ref, from_id, to_id)
+    except LookupError as exc:
+        return str(exc)
+    flag = "CHANGED" if d["changed"] else "no material change"
+    head = (
+        f"Captures {d['from_capture']} to {d['to_capture']}: {flag} "
+        f"(+{d['added_chars']} / -{d['removed_chars']} characters)\n\n"
+    )
+    return head + "```diff\n" + (d["unified_diff"] or "(identical text)") + "\n```"
+
+
+def archive_wayback(ref: str) -> str:
+    snap, result = _archiver().wayback_save(ref)
+    if snap:
+        return f"Saved: {snap.archived_at} {snap.archive_url}"
+    status = result.status if result.status is not None else "no response"
+    return (
+        f"Save Page Now did not return an archive URL (status {status}). "
+        f"{result.error or result.reason or ''} The attempt is logged; try again later."
+    ).strip()
+
+
+def archive_import(file_path: str, url: str, captured_at: str | None = None) -> str:
+    path = Path(file_path).expanduser()
+    if not path.is_file():
+        return f"File not found: {path}"
+    return _outcome_line(_archiver().import_file(path, url, captured_at=captured_at))
+
+
+def archive_run_due() -> str:
+    outcomes = _archiver().run()
+    if not outcomes:
+        return "Nothing due."
+    return "\n".join(_outcome_line(o) + f" {o.url}" for o in outcomes)
+
+
+def archive_report(ref: str) -> str:
+    arch = _archiver()
+    try:
+        tracked = arch.require(ref)
+    except LookupError as exc:
+        return str(exc)
+    body, params, counts = arch.report_markdown(tracked)
+    path = arch.write_report(tracked)
+    title = f"Archive timeline: {tracked['label'] or tracked['url']}"
+    return _md_with_header(body, params, counts, title) + "\n\n" + _report_link(path)
+
+
+# bluesky ----------------------------------------------------------------------------
+
+
+def _bsky():
+    from ttw_bsky.core import BskyMonitor
+
+    return BskyMonitor(conn=_conn(), data_dir=paths.data_dir())
+
+
+def bsky_watchlist() -> str:
+    wl = _bsky().watchlist()
+    if not wl:
+        return "Watchlist is empty."
+    out = []
+    for name, parts in wl.items():
+        out.append(f"## {name}")
+        for t in parts["terms"]:
+            out.append(f"- term #{t['id']}: {t['query']}")
+        for a in parts["accounts"]:
+            out.append(f"- account #{a['id']}: @{a['handle']} ({a['did']})")
+        out.append("")
+    return "\n".join(out).rstrip()
+
+
+def bsky_add_term(query: str, set_name: str) -> str:
+    row = _bsky().add_term(query, set_name)
+    return f"Term #{row['id']} in set {set_name}: {row['query']}"
+
+
+def bsky_add_account(handle: str, set_name: str) -> str:
+    row = _bsky().add_account(handle.lstrip("@"), set_name)
+    return f"Account #{row['id']} in set {set_name}: @{row['handle']} ({row['did']})"
+
+
+def bsky_pull(set_name: str | None = None, since: str = "24h") -> str:
+    s = _bsky().pull(set_name=set_name or None, since_seconds=_since(since, 86400))
+    lines = [
+        f"Pulled: {s.new_posts} new posts, {s.updated_posts} updated, {s.matches} term matches, "
+        f"{s.accounts_pulled} account feeds, {s.requests} requests."
+    ]
+    lines += [f"error: {e}" for e in s.errors]
+    return "\n".join(lines)
+
+
+def bsky_snapshot(days: int = 7) -> str:
+    n = _bsky().snapshot(days=days)
+    return f"{n} engagement rows written for posts from the last {days} days."
+
+
+def bsky_thread(uri_or_url: str) -> str:
+    s = _bsky().thread(uri_or_url)
+    return f"Thread {s.root_uri}: {s.posts_stored} posts stored."
+
+
+def bsky_posts(set_name: str | None = None, since: str = "24h", limit: int = 50) -> str:
+    rows = _bsky().posts(set_name=set_name or None, since_seconds=_since(since, 86400), limit=limit)
+    if not rows:
+        return "No stored posts in that window."
+    return _table(
+        ["created (UTC)", "author", "text", "likes", "reposts", "replies", "quotes"],
+        [
+            [
+                r["created_at"],
+                "@" + r["author_handle"],
+                (r["text"] or "")[:200],
+                r["likes"] or 0,
+                r["reposts"] or 0,
+                r["replies"] or 0,
+                r["quotes"] or 0,
+            ]
+            for r in rows
+        ],
+    )
+
+
+def bsky_digest(set_name: str | None = None, since: str = "24h") -> str:
+    mon = _bsky()
+    body, params, counts = mon.digest_markdown(
+        set_name=set_name or None, since_seconds=_since(since, 86400)
+    )
+    path = mon.write_digest(set_name=set_name or None, since_seconds=_since(since, 86400))
+    return _md_with_header(body, params, counts, "Bluesky digest") + "\n\n" + _report_link(path)
+
+
+# official watch ---------------------------------------------------------------------
+
+
+def _watch():
+    from ttw_watch.core import OfficialWatch
+
+    return OfficialWatch(conn=_conn(), data_dir=paths.data_dir())
+
+
+def watch_sources() -> str:
+    rows = []
+    for s in _watch().sources():
+        state = "disabled" if not s.enabled else ("verified" if s.verified else "unverified")
+        rows.append(
+            [
+                s.name,
+                s.url,
+                s.type,
+                s.lang,
+                s.pair_key or "",
+                f"{s.interval_seconds // 60}m",
+                state,
+                s.last_run_at or "",
+                s.last_error or "",
+            ]
+        )
+    return _table(
+        ["name", "url", "type", "lang", "pair", "every", "state", "last run", "last error"], rows
+    )
+
+
+def watch_run(force: bool = False, source: str | None = None) -> str:
+    s = _watch().run(source_names=[source] if source else None, force=force)
+    lines = [
+        f"{len(s.new_items)} new items, {len(s.alerts)} alert hits, {len(s.failures)} failures, "
+        f"{s.archived} archived."
+    ]
+    lines += [f"NEW [{i['source']}] {i['title']} {i['url']}" for i in s.new_items]
+    lines += [f"ALERT {a['sentence']}" for a in s.alerts]
+    lines += [f"FAILED {src}: {reason}" for src, reason in s.failures]
+    if s.skipped_not_due:
+        lines.append("Not due (use force to poll anyway): " + ", ".join(s.skipped_not_due))
+    return "\n".join(lines)
+
+
+def watch_alert_rules() -> str:
+    rows = _watch().alerts()
+    if not rows:
+        return "No alert rules."
+    return _table(["id", "pattern", "lang"], [[r["id"], r["pattern"], r["lang"]] for r in rows])
+
+
+def watch_add_alert(pattern: str, lang: str = "any") -> str:
+    r = _watch().add_alert(pattern, lang)
+    return f"Alert rule #{r['id']}: {r['pattern']} ({r['lang']})"
+
+
+def watch_alert_hits(since: str = "24h", limit: int = 100) -> str:
+    rows = _watch().alert_hits(since_seconds=_since(since, 86400), limit=limit)
+    if not rows:
+        return "No alert hits in that window."
+    return _table(
+        ["first seen (UTC)", "rule", "item", "sentence"],
+        [
+            [
+                r["first_seen_at"] if "first_seen_at" in r.keys() else r["created_at"],
+                r["pattern"],
+                r["title"],
+                r["sentence"],
+            ]
+            for r in rows
+        ],
+    )
+
+
+def watch_items(since: str = "24h", source: str | None = None, limit: int = 100) -> str:
+    rows = _watch().items(source=source, since_seconds=_since(since, 86400), limit=limit)
+    if not rows:
+        return "No new items in that window."
+    return _table(
+        ["first seen (UTC)", "source", "lang", "title", "url"],
+        [[r["first_seen_at"], r["source"], r["lang"], r["title"] or "", r["url"]] for r in rows],
+    )
+
+
+def watch_pair_check(pair_key: str = "mfa") -> str:
+    res = _watch().pair_check(pair_key)
+    matched = getattr(res, "matched", None)
+    pending = getattr(res, "pending", None)
+    head = f"Pair {pair_key}: {len(res.gaps)} gaps"
+    if matched is not None:
+        head += f", {len(matched) if hasattr(matched, '__len__') else matched} matched"
+    if pending:
+        head += f", {len(pending)} pending"
+    if not res.gaps:
+        return head + ". No edition gaps."
+    return (
+        head
+        + "\n\n"
+        + _table(
+            ["first seen (UTC)", "edition", "title", "missing in", "reason"],
+            [
+                [
+                    g.item["first_seen_at"],
+                    g.item["lang"],
+                    g.item["title"],
+                    g.missing_in_lang,
+                    g.reason,
+                ]
+                for g in res.gaps
+            ],
+        )
+    )
+
+
+def watch_digest(since: str = "24h") -> str:
+    w = _watch()
+    body, params, counts = w.digest_markdown(since_seconds=_since(since, 86400))
+    path = w.write_digest(since_seconds=_since(since, 86400))
+    return (
+        _md_with_header(body, params, counts, "Official sources digest")
+        + "\n\n"
+        + _report_link(path)
+    )
+
+
+# reddit -----------------------------------------------------------------------------
+
+
+def _reddit(fixtures: bool = False):
+    from ttw_reddit.core import RedditCollector
+
+    client = None
+    if fixtures:
+        import ttw_reddit
+        from ttw_reddit.client import FixtureClient
+
+        client = FixtureClient(
+            Path(ttw_reddit.__file__).resolve().parent.parent / "tests" / "fixtures" / "reddit"
+        )
+    return RedditCollector(conn=_conn(), client=client, data_dir=paths.data_dir())
+
+
+def reddit_status() -> str:
+    present, note = _reddit().credentials_status()
+    return ("Credentials present. " if present else "No credentials. ") + note
+
+
+def reddit_search(
+    query: str,
+    subreddits: str | None = None,
+    since: str = "7d",
+    limit: int = 100,
+    fixtures: bool = False,
+) -> str:
+    subs = [
+        s.strip().removeprefix("r/") for s in (subreddits or "").split(",") if s.strip()
+    ] or None
+    rows = _reddit(fixtures).search(
+        query, subs, since_seconds=_since(since, 7 * 86400), limit=limit
+    )
+    if not rows:
+        return "No posts found."
+    return _table(
+        ["id", "subreddit", "title", "score", "comments", "created (UTC)"],
+        [
+            [
+                r["id"],
+                "r/" + r["subreddit"],
+                r["title"],
+                r["score"] if "score" in r.keys() else "",
+                r["num_comments"] if "num_comments" in r.keys() else "",
+                r["created_utc"],
+            ]
+            for r in rows
+        ],
+    )
+
+
+def reddit_thread(url_or_id: str, fixtures: bool = False) -> str:
+    r = _reddit(fixtures).thread(url_or_id)
+    return f"Stored {r['id']} r/{r['subreddit']}: {r['title']}"
+
+
+def reddit_track(url_or_id: str, every: str = "12h", fixtures: bool = False) -> str:
+    r = _reddit(fixtures).track(url_or_id, every=every)
+    return f"Tracking {r['post_id'] if 'post_id' in r.keys() else r['id']} every {every}."
+
+
+def reddit_run(fixtures: bool = False) -> str:
+    ids = _reddit(fixtures).run()
+    return f"{len(ids)} tracked threads snapshotted" + (": " + ", ".join(ids) if ids else ".")
+
+
+def reddit_report(post_id: str, anonymise: bool = True) -> str:
+    coll = _reddit()
+    body, params, counts = coll.report_markdown(coll.resolve(post_id), anonymise=anonymise)
+    path = coll.write_report(coll.resolve(post_id), anonymise=anonymise)
+    return (
+        _md_with_header(body, params, counts, "Reddit thread report") + "\n\n" + _report_link(path)
+    )
+
+
+def reddit_digest(since: str = "24h", anonymise: bool = True) -> str:
+    coll = _reddit()
+    body, params, counts = coll.digest_markdown(
+        since_seconds=_since(since, 86400), anonymise=anonymise
+    )
+    path = coll.write_digest(since_seconds=_since(since, 86400), anonymise=anonymise)
+    return _md_with_header(body, params, counts, "Reddit digest") + "\n\n" + _report_link(path)
+
+
+# propagation tracer -----------------------------------------------------------------
+
+
+def _tracer():
+    from ttw_trace.core import Tracer
+
+    return Tracer(conn=_conn(), data_dir=paths.data_dir())
+
+
+def trace_cases() -> str:
+    rows = _tracer().cases()
+    if not rows:
+        return "No cases."
+    return _table(
+        ["slug", "origin", "claims", "pickups", "created (UTC)"],
+        [
+            [
+                r["slug"],
+                r["origin_url"],
+                r["n_claims"] if "n_claims" in r.keys() else "",
+                r["n_pickups"] if "n_pickups" in r.keys() else "",
+                r["created_at"],
+            ]
+            for r in rows
+        ],
+    )
+
+
+def trace_new(origin_url: str, slug: str, import_file: str | None = None) -> str:
+    from ttw_trace.core import OriginRefused
+
+    t = _tracer()
+    try:
+        case = t.new_case(origin_url, slug, import_file=Path(import_file) if import_file else None)
+    except OriginRefused as exc:
+        return f"Origin refused automated fetch. {exc.instruction}"
+    n = len(t.claims(slug))
+    return f"Case #{case['id']} {slug}: origin capture {case['origin_capture_id']}, {n} claims extracted."
+
+
+def trace_search(slug: str, terms: str, langs: str = "en", days: int = 7) -> str:
+    term_list = [x.strip() for x in terms.splitlines() if x.strip()]
+    lang_list = [x.strip() for x in langs.split(",") if x.strip()] or ["en"]
+    s = _tracer().search(slug, term_list, langs=lang_list, days=days)
+    lines = [f"{s.hits} hits, {s.new_pickups} new pickups, per provider: {s.per_provider}"]
+    lines += [f"error: {e}" for e in s.errors]
+    return "\n".join(lines)
+
+
+def trace_add_pickup(
+    slug: str,
+    url: str,
+    first_seen_utc: str | None = None,
+    lang: str | None = None,
+    country: str | None = None,
+) -> str:
+    r = _tracer().add_pickup(slug, url, first_seen_utc=first_seen_utc, lang=lang, country=country)
+    return f"Pickup #{r['id']} added: {r['url']}"
+
+
+def trace_capture(slug: str) -> str:
+    s = _tracer().capture(slug)
+    lines = [f"{s.captured} captured, {s.refused} refused, {s.errors} errors, {s.skipped} skipped."]
+    lines += s.instructions
+    return "\n".join(lines)
+
+
+def trace_ledger(slug: str, min_shared_entities: int = 2) -> str:
+    s = _tracer().build_ledger(slug, min_shared_entities=min_shared_entities)
+    lines = [
+        "This ledger is a candidate list for human verification, not a finding.",
+        f"{s.pickups_compared} pickups compared: {s.additions} additions, {s.omissions} omissions, "
+        f"{s.attribution_changes} attribution changes, {s.quotes_not_in_origin} quotes not in origin, "
+        f"{s.manual_comparison_required} need manual comparison.",
+    ]
+    if s.recurring_additions:
+        lines.append(
+            "Recurring additions (entity, pickups): "
+            + ", ".join(f"{t} x{n}" for t, n in s.recurring_additions[:20])
+        )
+    return "\n".join(lines)
+
+
+def trace_timeline(slug: str) -> str:
+    t = _tracer()
+    md, csv = t.write_timeline(slug)
+    return t.timeline_markdown(slug) + f"\n\nWritten to {md} and {csv}"
+
+
+def trace_report(slug: str) -> str:
+    t = _tracer()
+    body, params, counts = t.report_markdown(slug)
+    path = t.write_report(slug)
+    return (
+        _md_with_header(body, params, counts, f"Propagation report: {slug}")
+        + "\n\n"
+        + _report_link(path)
+    )

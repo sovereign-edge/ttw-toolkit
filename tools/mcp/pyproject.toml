@@ -1,0 +1,34 @@
+[project]
+name = "ttw-mcp"
+version = "0.1.0"
+description = "MCP server exposing the TTW toolkit to Claude Code (stdio, local only)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "mcp>=1.2",
+    "ttw-core",
+    "ttw-archiver",
+    "ttw-bsky-monitor",
+    "ttw-official-watch",
+    "ttw-reddit-collector",
+    "ttw-propagation-tracer",
+]
+
+[project.scripts]
+ttw-mcp = "ttw_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ttw_mcp"]
+
+[tool.uv.sources]
+ttw-core = { workspace = true }
+ttw-archiver = { workspace = true }
+ttw-bsky-monitor = { workspace = true }
+ttw-official-watch = { workspace = true }
+ttw-reddit-collector = { workspace = true }
+ttw-propagation-tracer = { workspace = true }
