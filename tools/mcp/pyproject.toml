@@ -13,6 +13,8 @@ dependencies = [
     "ttw-official-watch",
     "ttw-reddit-collector",
     "ttw-propagation-tracer",
+    "ttw-evidence",
+    "ttw-story",
 ]
 
 [project.scripts]
@@ -32,3 +34,5 @@ ttw-bsky-monitor = { workspace = true }
 ttw-official-watch = { workspace = true }
 ttw-reddit-collector = { workspace = true }
 ttw-propagation-tracer = { workspace = true }
+ttw-evidence = { workspace = true }
+ttw-story = { workspace = true }
