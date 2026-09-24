@@ -87,6 +87,9 @@ def test_fixture_snapshots_advance_per_fetch(client):
     third = client.submission(CD)
     assert third.score == 468  # stays on the last snapshot
     assert client.snapshot_path(CD).name == "1nkq7xa.2.json"
+    primed = FixtureClient(FIXTURES)
+    primed.prime({CD: 1, "nope": 3})
+    assert primed.submission(CD).score == 468
     pinned = FixtureClient(FIXTURES, snapshot=0)
     pinned.submission(CD)
     assert pinned.submission(CD).score == 412

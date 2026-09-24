@@ -369,6 +369,14 @@ class RedditCollector:
             (self.resolve(post_id),),
         ).fetchall()
 
+    def thread_capture_counts(self) -> dict[str, int]:
+        """Number of thread snapshots stored per post (used to prime the fixture client)."""
+        rows = self.conn.execute(
+            "SELECT post_id, COUNT(*) AS n FROM reddit_captures WHERE kind = 'thread' "
+            "GROUP BY post_id"
+        ).fetchall()
+        return {r["post_id"]: r["n"] for r in rows}
+
     def captures_for(self, post_id: str) -> list[sqlite3.Row]:
         return self.conn.execute(
             """SELECT c.*, rc.kind FROM captures c JOIN reddit_captures rc ON rc.capture_id = c.id

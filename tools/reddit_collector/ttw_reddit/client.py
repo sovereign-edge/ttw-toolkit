@@ -306,6 +306,17 @@ class FixtureClient:
     def snapshot_path(self, post_id: str) -> Path:
         return self._snapshots[post_id.lower()][self._index(post_id.lower())]
 
+    def prime(self, fetch_counts: dict[str, int]) -> None:
+        """Set how many times each post was already fetched (by earlier processes).
+
+        The CLI calls this with the number of thread captures in the database so that
+        the Nth fetch of a post returns the Nth snapshot across separate invocations.
+        """
+        for post_id, n in fetch_counts.items():
+            post_id = post_id.lower()
+            if post_id in self._snapshots:
+                self._fetches[post_id] = max(self._fetches.get(post_id, 0), int(n))
+
     def _advance(self, post_id: str) -> None:
         fetches = self._fetches.get(post_id, 0)
         n = len(self._snapshots[post_id])
