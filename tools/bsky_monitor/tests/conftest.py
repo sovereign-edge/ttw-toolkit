@@ -37,10 +37,11 @@ def url(method: str, params: dict, base: str = xrpc.PUBLIC_APPVIEW) -> str:
     return xrpc.xrpc_url(base, method, params)
 
 
-def search_url(query: str, since: str = SINCE_7D, base: str = xrpc.PUBLIC_APPVIEW) -> str:
-    return url(
-        xrpc.SEARCH_POSTS, {"q": query, "sort": "latest", "since": since, "limit": 100}, base
-    )
+def search_url(
+    query: str, since: str = SINCE_7D, base: str = xrpc.PUBLIC_APPVIEW, limit: int = 100, **extra
+) -> str:
+    params = {"q": query, "sort": "latest", "since": since, "limit": limit, **extra}
+    return url(xrpc.SEARCH_POSTS, params, base)
 
 
 def feed_url(actor: str, base: str = xrpc.PUBLIC_APPVIEW) -> str:
