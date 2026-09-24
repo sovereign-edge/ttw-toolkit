@@ -33,9 +33,9 @@ def test_search_cli_index_query_and_errors(data_dir):
     r = run(search_main, "almost started", "--since", "soon")
     assert r.exit_code == 2 and "bad interval" in r.output
     r = run(search_main, "almost started", "--since", "1d")
-    assert (
-        r.exit_code == 0 and "No hits." in r.output
-    )  # NOW is not used by the CLI; nothing is that recent
+    assert r.exit_code == 0  # the window is measured from the real clock; only the shape is stable
+    r = run(search_main, "almost started", "--since", "1000w")
+    assert r.exit_code == 0 and "| capture |" in r.output
 
 
 def test_story_cli_flow(data_dir):
