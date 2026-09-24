@@ -1,0 +1,24 @@
+{
+  "type": "search",
+  "query": {"original": "\"US military nearly boarded Chinese ship after AI chatbot produced false intelligence\""},
+  "web": {
+    "type": "search",
+    "results": [
+      {
+        "title": "AI hallucination almost started a war, CNN reports",
+        "url": "https://pickup-a.test/ai-hallucination-almost-started-a-war?utm_source=brave",
+        "description": "According to CNN, the US military nearly boarded a Chinese ship.",
+        "page_age": "2026-09-19T00:30:00",
+        "language": "en",
+        "meta_url": {"scheme": "https", "netloc": "pickup-a.test", "hostname": "pickup-a.test", "path": "/ai-hallucination-almost-started-a-war"}
+      },
+      {
+        "title": "Second-hand: the Gizmodo write-up of the CNN story",
+        "url": "https://secondhand.test/gizmodo-writeup",
+        "description": "Gizmodo reported, citing CNN.",
+        "page_age": "2026-09-20T10:00:00",
+        "meta_url": {"hostname": "secondhand.test"}
+      }
+    ]
+  }
+}

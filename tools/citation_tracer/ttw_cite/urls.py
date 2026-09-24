@@ -63,6 +63,12 @@ TRACKING_PARAMS = {
     "srnd",
     "leadsource",
     "sh",
+    "stream",
+    "ns_mchannel",
+    "ns_campaign",
+    "ns_source",
+    "ns_linkname",
+    "ns_fee",
 }
 HOST_PREFIXES = ("www.", "m.", "amp.", "mobile.", "www2.")
 ARCHIVE_HOSTS = {"archive.ph", "archive.today", "archive.is", "archive.li", "archive.vn"}

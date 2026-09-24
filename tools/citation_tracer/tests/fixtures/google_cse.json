@@ -1,0 +1,21 @@
+{
+  "kind": "customsearch#search",
+  "searchInformation": {"totalResults": "2"},
+  "items": [
+    {
+      "kind": "customsearch#result",
+      "title": "US nearly boarded Chinese ship over false AI report",
+      "link": "https://pickup-b.test/us-nearly-boarded-chinese-ship-report",
+      "displayLink": "pickup-b.test",
+      "snippet": "The US military nearly boarded a Chinese ship ...",
+      "pagemap": {"metatags": [{"article:published_time": "2026-09-19T08:15:00+00:00", "og:site_name": "Pickup B"}]}
+    },
+    {
+      "kind": "customsearch#result",
+      "title": "Weekly AI newsletter",
+      "link": "https://www.newsletter.test/weekly/ai",
+      "displayLink": "www.newsletter.test",
+      "snippet": "AI news of the week"
+    }
+  ]
+}
