@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "totalResults": 1,
+  "articles": [
+    {
+      "source": {"id": null, "name": "Pickup A"},
+      "author": "Staff Writer",
+      "title": "AI hallucination almost started a war with China, report says",
+      "description": "The US military came within hours of boarding a Chinese-flagged cargo ship.",
+      "url": "https://pickup-a.test/ai-hallucination-almost-started-a-war",
+      "urlToImage": null,
+      "publishedAt": "2026-09-18T20:10:00Z",
+      "content": "The US military came within hours of boarding..."
+    }
+  ]
+}

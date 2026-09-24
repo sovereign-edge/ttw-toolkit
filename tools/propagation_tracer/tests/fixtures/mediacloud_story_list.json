@@ -1,0 +1,14 @@
+{
+  "stories": [
+    {
+      "id": "abc123",
+      "media_name": "pickup-b.test",
+      "media_url": "https://pickup-b.test",
+      "publish_date": "2026-09-18T18:25:00",
+      "indexed_date": "2026-09-18T18:40:12",
+      "title": "US nearly boarded Chinese ship on false AI intel: report",
+      "url": "https://pickup-b.test/us-nearly-boarded-chinese-ship-report",
+      "language": "en"
+    }
+  ]
+}

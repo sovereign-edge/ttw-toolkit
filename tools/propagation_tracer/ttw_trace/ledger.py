@@ -57,6 +57,12 @@ ATTRIBUTION_PATTERNS = [
 ]
 _ATTR_RE = re.compile("|".join(re.escape(p) for p in ATTRIBUTION_PATTERNS), re.IGNORECASE)
 ATTRIBUTION_LABELS = {"ORG", "PERSON"}
+ATTRIBUTION_WINDOW = 80
+GENERIC_NORM = "sources"
+_GENERIC_RE = re.compile(
+    r"sources?\b|officials?\b|people familiar|person familiar|知情人士|消息人士|官员|官員",
+    re.IGNORECASE,
+)
 
 MIN_QUOTE_CHARS_LATIN = 10
 MIN_QUOTE_CHARS_CJK = 4
@@ -72,16 +78,37 @@ class LedgerEntry:
     entity_norm: str | None = None
 
 
+def _edge_distance(a_start: int, a_end: int, b_start: int, b_end: int) -> int:
+    if a_end <= b_start:
+        return b_start - a_end
+    if b_end <= a_start:
+        return a_start - b_end
+    return 0
+
+
 def attribution_entities(sentence: Sentence) -> list[tuple[str, Entity]]:
-    """For each attribution pattern in the sentence, the nearest ORG or PERSON entity."""
-    candidates = [e for e in sentence.entities if e.label in ATTRIBUTION_LABELS and e.start >= 0]
+    """For each attribution pattern in the sentence, who the sentence attributes to.
+
+    Candidates are ORG and PERSON entities and generic attributions ("four sources",
+    "one official", 知情人士), all within ATTRIBUTION_WINDOW characters of the pattern.
+    The closest wins; a generic one is recorded as the entity "sources". A pattern with
+    no candidate in range is ignored.
+    """
+    named = [e for e in sentence.entities if e.label in ATTRIBUTION_LABELS and e.start >= 0]
+    generic = [
+        Entity(label="GENERIC", text=g.group(0), norm=GENERIC_NORM, start=g.start())
+        for g in _GENERIC_RE.finditer(sentence.text)
+    ]
     out: list[tuple[str, Entity]] = []
-    if not candidates:
-        return out
     for m in _ATTR_RE.finditer(sentence.text):
-        mid = (m.start() + m.end()) / 2
-        nearest = min(candidates, key=lambda e: abs((e.start + len(e.text) / 2) - mid))
-        out.append((m.group(0), nearest))
+        best: Entity | None = None
+        best_d = ATTRIBUTION_WINDOW + 1
+        for e in generic + named:
+            d = _edge_distance(m.start(), m.end(), e.start, e.start + len(e.text))
+            if d < best_d:
+                best, best_d = e, d
+        if best is not None:
+            out.append((m.group(0), best))
     return out
 
 

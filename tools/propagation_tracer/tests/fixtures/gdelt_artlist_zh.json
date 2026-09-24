@@ -1,0 +1,34 @@
+{
+  "articles": [
+    {
+      "url": "https://pickup-c.test/2026-09/19/c_1310000001.htm",
+      "url_mobile": "",
+      "title": "美媒：美军因AI错误情报险些登临中国船只",
+      "seendate": "20260919T023000Z",
+      "socialimage": "",
+      "domain": "pickup-c.test",
+      "language": "Chinese",
+      "sourcecountry": "China"
+    },
+    {
+      "url": "https://pickup-tw.test/news/aipl/202609190012.aspx",
+      "url_mobile": "",
+      "title": "美軍險因AI假情報登臨中國船隻 美媒：差點引發戰爭",
+      "seendate": "20260919T053000Z",
+      "socialimage": "",
+      "domain": "pickup-tw.test",
+      "language": "Chinese",
+      "sourcecountry": "Taiwan"
+    },
+    {
+      "url": "https://pickup-hk.test/article/3300001/ai-ship",
+      "url_mobile": "",
+      "title": "AI hallucination nearly triggered US boarding of Chinese ship",
+      "seendate": "20260919T060000Z",
+      "socialimage": "",
+      "domain": "pickup-hk.test",
+      "language": "Chinese",
+      "sourcecountry": "Hong Kong"
+    }
+  ]
+}
