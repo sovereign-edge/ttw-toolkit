@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ story.slug }}, story{% endblock %}
+{% block content %}
+<p class="muted"><a href="/stories">Stories</a> / {{ story.slug }}</p>
+<h2>{{ story.title }}</h2>
+<p class="sub">Slug {{ story.slug }}, created {{ story.created_at }}, {{ links|length }} links.{% if story.notes %} {{ story.notes }}{% endif %}</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Link something</h3>
+<form method="post" action="/stories/{{ story.slug }}/link" class="row">
+  <div><label>Kind</label><select name="kind">{% for k in kinds %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select></div>
+  <div><label>Reference (id, at:// URI, case slug, or tool/report.md)</label><input type="text" name="ref" class="wide" required></div>
+  <div><label>Note</label><input type="text" name="note" placeholder="optional"></div>
+  <div><button>Link</button></div>
+</form>
+<div class="actions" style="margin-top:12px">
+  <form method="post" action="/stories/{{ story.slug }}/timeline" class="inline"><button class="quiet">Write timeline</button></form>
+  <form method="post" action="/stories/{{ story.slug }}/report" class="inline"><button class="quiet">Write report</button></form>
+</div>
+</div>
+<div class="card">
+<h3 style="margin-top:0">Auto-link from the search index</h3>
+<form method="post" action="/stories/{{ story.slug }}/auto">
+  <label>URLs, one per line (matched in full, or by domain plus path slug)</label>
+  <textarea name="urls" rows="3" style="width:100%"></textarea>
+  <label style="margin-top:8px">Terms, one per line (substring, 3+ characters)</label>
+  <textarea name="terms" rows="3" style="width:100%"></textarea>
+  <div class="row" style="margin-top:8px"><div><button>Auto-link</button></div><div class="muted" style="font-size:12px">Runs as a job. {{ indexed }} documents in the index; <a href="/search">index now</a> if data is new. Linked posts and items are marked auto; unlink false positives below.</div></div>
+</form>
+</div>
+</div>
+
+<h3>Links</h3>
+{% if by_kind %}
+{% for kind in kinds %}{% if kind in by_kind %}
+<div class="card">
+<strong>{{ kind }}</strong> <span class="muted">({{ by_kind[kind]|length }})</span>
+<table style="margin-top:6px"><tr><th>Ref</th><th>Title</th><th>Source</th><th>Note</th><th>Open</th><th></th></tr>
+{% for l in by_kind[kind] %}<tr>
+<td class="mono wrap">{{ l.ref }}</td>
+<td class="wrap">{{ l.title }}</td>
+<td><span class="tag {{ 'warn' if l.source == 'auto' else 'ok' }}">{{ l.source }}</span></td>
+<td class="wrap muted" style="font-size:12px">{{ l.note or '' }}</td>
+<td>{% if l.link %}<a href="{{ l.link }}" {{ 'target="_blank" rel="noopener"' if l.link.startswith('http') }}>open</a>{% endif %}{% if l.url and l.url != l.link %} <a href="{{ l.url }}" target="_blank" rel="noopener" class="muted">source</a>{% endif %}</td>
+<td><form method="post" action="/stories/{{ story.slug }}/unlink" class="inline"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="ref" value="{{ l.ref }}"><button class="quiet small">unlink</button></form></td>
+</tr>{% endfor %}
+</table>
+</div>
+{% endif %}{% endfor %}
+{% else %}<p class="muted">Nothing linked yet.</p>{% endif %}
+
+<h3>Timeline ({{ timeline|length }} rows, UTC)</h3>
+{% if timeline %}
+<p class="muted">Bluesky posts are bucketed per hour with the top three by engagement; official items show their alert hits; pickups are dated by first-seen time.</p>
+<table><tr><th>When</th><th>Kind</th><th>Title</th><th>Detail</th><th>Open</th></tr>
+{% for r in timeline %}<tr>
+<td class="mono">{{ r.when_utc }}</td>
+<td><span class="tag">{{ r.kind }}</span><br><span class="muted" style="font-size:12px">{{ r.tool }}</span></td>
+<td class="wrap">{{ r.title }}</td>
+<td class="wrap" style="font-size:13px">{{ r.detail }}</td>
+<td>{% if r.link %}<a href="{{ r.link }}" {{ 'target="_blank" rel="noopener"' if r.link.startswith('http') }}>open</a>{% endif %}{% if r.url and r.url != r.link %} <a href="{{ r.url }}" target="_blank" rel="noopener" class="muted">source</a>{% endif %}</td>
+</tr>{% endfor %}
+</table>
+{% else %}<p class="muted">Nothing on the timeline yet.</p>{% endif %}
+{% endblock %}

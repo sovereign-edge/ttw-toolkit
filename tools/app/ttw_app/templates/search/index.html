@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Search, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Search</h2>
+<p class="sub">Full-text search across every tool: capture texts, Bluesky posts, Reddit posts and comments, official items, tracer claims and pickups, and reports. Substring match, case-insensitive, Chinese included; at least three characters. FTS5 syntax (quotes, AND, OR, NOT, NEAR) passes through.</p>
+
+<div class="card">
+<form method="get" action="/search" class="row">
+  <div><label>Query</label><input type="text" name="q" value="{{ q }}" class="wide" placeholder="通报机制, notification mechanism, &quot;almost started a war&quot;" required></div>
+  <div><label>Kind</label><select name="kind"><option value="">any</option>{% for k in kinds %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ k }}</option>{% endfor %}</select></div>
+  <div><label>Tool</label><select name="tool"><option value="">any</option>{% for t in tool_names %}<option value="{{ t }}" {{ 'selected' if t == tool }}>{{ t }}</option>{% endfor %}</select></div>
+  <div><label>Since</label><input type="text" name="since" value="{{ since }}" placeholder="7d" style="min-width:70px"></div>
+  <div><label>Limit</label><input type="number" name="limit" value="{{ limit }}" style="min-width:70px"></div>
+  <div><button>Search</button></div>
+</form>
+</div>
+
+<div class="actions">
+  <form method="post" action="/search/index" class="inline"><button class="quiet" title="Index new and changed documents; safe to run any time">Index now</button></form>
+  <span class="muted">{{ total }} documents indexed{% if counts %}: {% for k, n in counts.items() %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}.</span>
+</div>
+
+{% if q and not err %}
+<h3>{{ hits|length }} hit{{ 's' if hits|length != 1 }} for <span class="mono">{{ q }}</span></h3>
+{% if hits %}
+<table><tr><th>Kind</th><th>When (UTC)</th><th>Title</th><th>Snippet</th><th>Open</th></tr>
+{% for h in hits %}<tr>
+<td><span class="tag">{{ h.kind }}</span><br><span class="muted" style="font-size:12px">{{ h.tool }}</span></td>
+<td class="mono">{{ h.when_utc }}</td>
+<td class="wrap">{{ h.title }}</td>
+<td class="wrap">{{ h.snippet | md | safe }}</td>
+<td class="wrap">{% if h.link %}<a href="{{ h.link }}" {{ 'target="_blank" rel="noopener"' if h.link.startswith('http') }}>{{ 'open' if h.link.startswith('http') else h.link }}</a>{% endif %}{% if h.url and h.url != h.link %}<br><a href="{{ h.url }}" target="_blank" rel="noopener" class="muted" style="font-size:12px">source</a>{% endif %}</td>
+</tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No hits. If the data is new, press Index now first.</p>{% endif %}
+{% endif %}
+{% endblock %}

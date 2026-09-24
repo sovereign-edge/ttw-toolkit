@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Stories, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Stories</h2>
+<p class="sub">One slug per story, grouping tracked URLs, captures, Bluesky posts, Reddit posts, official items, tracer cases and pickups, and reports from every tool, with a cross-tool timeline and report.</p>
+
+<div class="card">
+<form method="post" action="/stories/new" class="row">
+  <div><label>Slug</label><input type="text" name="slug" placeholder="ai-ship" required></div>
+  <div><label>Title</label><input type="text" name="title" class="wide" required></div>
+  <div><label>Notes</label><input type="text" name="notes" placeholder="optional"></div>
+  <div><button>New story</button></div>
+</form>
+</div>
+
+{% if stories %}
+<table><tr><th>Slug</th><th>Title</th><th class="num">Links</th><th>Created (UTC)</th></tr>
+{% for s in stories %}<tr><td><a href="/stories/{{ s.slug }}">{{ s.slug }}</a></td><td class="wrap">{{ s.title }}</td><td class="num">{{ s.n_links }}</td><td class="mono">{{ s.created_at }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No stories yet.</p>{% endif %}
+{% endblock %}

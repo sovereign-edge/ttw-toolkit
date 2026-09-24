@@ -36,6 +36,13 @@ def create_app() -> FastAPI:
             app.include_router(module.router)
         except ImportError:
             app.include_router(tools_pending.make_router(name))
+    try:
+        from ttw_app.routes import search, story
+
+        app.include_router(story.router)
+        app.include_router(search.router)
+    except ImportError:
+        pass
     return app
 
 

@@ -29,6 +29,8 @@ TOOLS = [
     ("official-watch", "Official sources", "/watch"),
     ("reddit-collector", "Reddit", "/reddit"),
     ("propagation-tracer", "Propagation", "/trace"),
+    ("story", "Stories", "/stories"),
+    ("search", "Search", "/search"),
 ]
 
 
