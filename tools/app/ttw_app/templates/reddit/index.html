@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Reddit, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Reddit collector</h2>
+<p class="sub">Threads, comment trees and score history for a story's Reddit reception. Reports default to anonymised usernames.</p>
+
+{% if creds_present %}
+<div class="flash">Research credentials present. Live mode uses the official API through a script app under the research account.</div>
+{% else %}
+<div class="flash err">No Reddit research credentials in the environment. Live search and thread fetches will refuse; choose "fixtures" as the mode to try the tool on sample data. {{ creds_note }}</div>
+{% endif %}
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Search</h3>
+<form method="post" action="/reddit/search" class="row">
+  <div><label>Query</label><input type="text" name="query" class="wide" placeholder='"AI" "Chinese ship" CNN' required></div>
+  <div><label>Subreddits (comma separated)</label><input type="text" name="subs" class="wide" placeholder="r/CredibleDefense, r/geopolitics, r/OSINT"></div>
+  <div><label>Since</label><input type="text" name="since" value="7d" style="min-width:70px"></div>
+  <div><label>Limit</label><input type="number" name="limit" value="100" style="min-width:80px"></div>
+  <div><label>Track top N</label><input type="number" name="track_top" value="0" style="min-width:80px"></div>
+  <div><label>Mode</label><select name="mode"><option value="live">live</option><option value="fixtures" {{ '' if creds_present else 'selected' }}>fixtures</option></select></div>
+  <div><button>Search</button></div>
+</form>
+</div>
+<div class="card">
+<h3 style="margin-top:0">Thread and maintenance</h3>
+<form method="post" action="/reddit/thread" class="row">
+  <div><label>Thread URL or id</label><input type="text" name="ref" class="wide" required></div>
+  <div><label>Mode</label><select name="mode"><option value="live">live</option><option value="fixtures" {{ '' if creds_present else 'selected' }}>fixtures</option></select></div>
+  <div><label>&nbsp;</label><label style="display:inline"><input type="checkbox" name="track" value="1"> track every 12h</label></div>
+  <div><button class="quiet">Fetch thread</button></div>
+</form>
+<form method="post" action="/reddit/run" class="row" style="margin-top:8px">
+  <div><label>Mode</label><select name="mode"><option value="live">live</option><option value="fixtures" {{ '' if creds_present else 'selected' }}>fixtures</option></select></div>
+  <div><button class="quiet">Snapshot due threads</button></div>
+</form>
+<form method="post" action="/reddit/digest" class="row" style="margin-top:8px">
+  <div><label>Digest since</label><input type="text" name="since" value="24h" style="min-width:70px"></div>
+  <div><label>&nbsp;</label><label style="display:inline"><input type="checkbox" name="anonymise" value="1" checked> anonymise</label></div>
+  <div><button class="quiet">Write digest</button></div>
+</form>
+</div>
+</div>
+
+<h3>Tracked threads</h3>
+{% if tracked %}
+<table><tr><th>Post</th><th>Subreddit</th><th>Title</th><th class="num">Score</th><th class="num">Comments</th><th>Every</th><th>Last snapshot</th><th></th></tr>
+{% for t in tracked %}<tr><td><a href="/reddit/{{ t.post_id if 'post_id' in t.keys() else t.id }}">{{ t.post_id if 'post_id' in t.keys() else t.id }}</a></td><td>r/{{ t.subreddit }}</td><td class="wrap">{{ t.title }}</td><td class="num">{{ t.score if t.score is not none else '' }}</td><td class="num">{{ t.num_comments if t.num_comments is not none else '' }}</td><td>{{ (t.interval_seconds // 3600) ~ 'h' if t.interval_seconds else '' }}</td><td class="mono">{{ t.last_run_at or '' }}</td>
+<td><form method="post" action="/reddit/{{ t.post_id if 'post_id' in t.keys() else t.id }}/untrack" class="inline"><button class="quiet small">untrack</button></form></td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">Nothing tracked.</p>{% endif %}
+
+<h3>Stored posts</h3>
+{% if posts %}
+<table><tr><th>Post</th><th>Created (UTC)</th><th>Subreddit</th><th>Title</th><th class="num">Score</th><th class="num">Comments</th></tr>
+{% for p in posts %}<tr><td><a href="/reddit/{{ p.id }}">{{ p.id }}</a></td><td class="mono">{{ p.created_utc }}</td><td>r/{{ p.subreddit }}</td><td class="wrap">{{ p.title }}</td><td class="num">{{ p.score if p.score is not none else '' }}</td><td class="num">{{ p.num_comments if p.num_comments is not none else '' }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No posts stored yet.</p>{% endif %}
+{% endblock %}

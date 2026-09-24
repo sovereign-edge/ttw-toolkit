@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }}, reddit{% endblock %}
+{% block content %}
+<p class="muted"><a href="/reddit">Reddit</a> / {{ post.id }}</p>
+<h2>{{ post.title }}</h2>
+<p class="sub">r/{{ post.subreddit }}, by {{ post.author }}, {{ post.created_utc }} UTC. <a href="https://www.reddit.com{{ post.permalink }}" target="_blank" rel="noopener">open on reddit</a></p>
+<div class="actions">
+  <form method="post" action="/reddit/{{ post.id }}/report" class="inline"><input type="hidden" name="anonymise" value="1"><button>Write report (anonymised)</button></form>
+  <form method="post" action="/reddit/{{ post.id }}/report" class="inline"><button class="quiet">Write report (named)</button></form>
+</div>
+{% if post.selftext %}<div class="card wrap">{{ post.selftext }}</div>{% endif %}
+
+<h3>Score history</h3>
+<table><tr><th>Snapshot (UTC)</th><th class="num">Score</th><th class="num">Upvote ratio</th><th class="num">Comments</th></tr>
+{% for s in stats %}<tr><td class="mono">{{ s.snapshot_at }}</td><td class="num">{{ s.score }}</td><td class="num">{{ s.upvote_ratio }}</td><td class="num">{{ s.num_comments }}</td></tr>{% endfor %}
+</table>
+
+<h3>Comments ({{ comments|length }})</h3>
+{% for c in comments %}
+<div class="card" style="margin-left:{{ (c.depth or 0) * 22 }}px;padding:10px 14px">
+<span class="muted">{{ c.author }} · {{ c.created_utc }} · score {{ c.score if c.score is not none else '?' }}</span>
+<div class="wrap">{{ c.body }}</div>
+</div>
+{% else %}<p class="muted">No comments stored.</p>{% endfor %}
+{% endblock %}
