@@ -19,15 +19,32 @@ sources:
     notes: PRC MFA spokesperson pressers, Chinese index. Verified 2026-09-24.
 
   - name: mfa-en
-    url: https://www.fmprc.gov.cn/eng/xw/fyrbt/
+    url: https://www.fmprc.gov.cn/eng/xw/fyrbt/lxjzh/
     type: html-index
     lang: en
     pair_key: mfa
+    selector: div.news_list div a
+    every: 30m
+    enabled: true
+    verified: false
+    notes: >-
+      PRC MFA regular press conferences, English list (7 per page). The brief's URL
+      /eng/xw/fyrbt/ is the Spokesperson's Remarks landing page, which mixes the
+      latest pressers with remarks; it is kept below as mfa-en-remarks. This list is
+      the true counterpart of mfa-zh. Verified 2026-09-24.
+
+  - name: mfa-en-remarks
+    url: https://www.fmprc.gov.cn/eng/xw/fyrbt/
+    type: html-index
+    lang: en
     selector: div.list_box div a
     every: 30m
     enabled: true
     verified: false
-    notes: PRC MFA spokesperson pressers, English index. Verified 2026-09-24.
+    notes: >-
+      PRC MFA Spokesperson's Remarks landing page (English): latest pressers plus
+      remarks and statements. Not paired, so its remarks cannot create false gaps.
+      Verified 2026-09-24.
 
   - name: mfa-top
     url: https://www.fmprc.gov.cn/zyxw/
@@ -110,11 +127,14 @@ sources:
       2018 (worldrss.xml), so the HTML list is polled instead. Verified 2026-09-24.
 
   - name: prc-embassy-us-en
-    url: http://us.china-embassy.gov.cn/eng/sgdt/
+    url: https://us.china-embassy.gov.cn/eng/lcbt/sgfyrbt/
     type: html-index
     lang: en
-    selector: ul.list1 li a
+    selector: div.list-content ul li a
     every: 1h
     enabled: true
     verified: false
-    notes: PRC Embassy in the United States, embassy news (English). Same CMS as fmprc.
+    notes: >-
+      PRC Embassy in the United States, Embassy Spokesperson's Remarks (English).
+      The first guess (/eng/sgdt/) redirected to the Chinese home page and matched
+      nothing; this page was located and verified 2026-09-24.

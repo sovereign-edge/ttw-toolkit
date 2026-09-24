@@ -79,6 +79,7 @@ class PairResult:
     skipped_outside_overlap: int = 0
     langs: list[str] = field(default_factory=list)
     overlap_start: str | None = None
+    overlap: dict[str, str] = field(default_factory=dict)  # per presser type
 
 
 class OfficialWatch:
@@ -529,16 +530,26 @@ class OfficialWatch:
                 res.unparsed.append(r)
                 continue
             keyed[r["lang"]].append((r, k))
-        # Only judge dates both editions are known to cover; an index that lists
-        # 20 items against one that lists 15 must not produce 5 false gaps.
-        overlap = max(min(k.date for _, k in keyed[lang]) for lang in langs if keyed[lang])
-        res.overlap_start = overlap.isoformat()
+        # Only judge (type, date) combinations both editions are known to cover: an
+        # index that lists 20 items against one that lists 15 must not produce 5 false
+        # gaps, and a type that only one edition lists at all is not comparable.
         now = self.now()
+        kinds = {k.kind for lang in langs for _, k in keyed[lang]}
+        for kind in sorted(kinds):
+            mins = []
+            for lang in langs:
+                dates = [k.date for _, k in keyed[lang] if k.kind == kind]
+                if dates:
+                    mins.append(min(dates))
+            if len(mins) == 2:
+                res.overlap[kind] = max(mins).isoformat()
+        res.overlap_start = min(res.overlap.values()) if res.overlap else None
         for lang in langs:
             other = [x for x in langs if x != lang][0]
             other_keys = {k for _, k in keyed[other]}
             for row, k in keyed[lang]:
-                if k.date < overlap:
+                start = res.overlap.get(k.kind)
+                if start is None or k.date.isoformat() < start:
                     res.skipped_outside_overlap += 1
                     continue
                 if k in other_keys:
@@ -655,7 +666,7 @@ class OfficialWatch:
             out.append("Needs items from two language editions before it can be checked.")
             return out
         out.append(
-            f"Compared dates from {pr.overlap_start}: {pr.matched} matched, "
+            f"Compared from {pr.overlap_start} ({_overlap_text(pr)}): {pr.matched} matched, "
             f"{len(pr.gaps)} gaps, {len(pr.pending)} pending, "
             f"{pr.skipped_outside_overlap} older than the overlap, {len(pr.unparsed)} unparsed."
         )
@@ -690,6 +701,10 @@ class OfficialWatch:
             run_at=self.now(),
             data_dir=self.data_dir,
         )
+
+
+def _overlap_text(pr: PairResult) -> str:
+    return ", ".join(f"{k} from {v}" for k, v in sorted(pr.overlap.items())) or "no common type"
 
 
 def _hours(delta: timedelta) -> str:
