@@ -1,0 +1,18 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Evidence store: raw bytes and the database stay on the operator's machine.
+# Reports are committed so a recorded run is part of the repo.
+data/ttw.db
+data/ttw.db-journal
+data/ttw.db-wal
+data/ttw.db-shm
+data/raw/
+data/text/
