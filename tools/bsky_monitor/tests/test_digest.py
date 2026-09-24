@@ -121,3 +121,27 @@ def test_write_digest_path_and_header(watched, data_dir):
     assert "—" not in text
     assert json.dumps(text) and "## Set: ship-story" in text
     assert watched.write_digest(since_seconds=86400).name == "2026-09-23_digest-all.md"
+
+
+def test_movers_skip_snapshots_less_than_an_hour_apart(watched):
+    watched.pull("ship-story", since_seconds=7 * 86400)  # snapshot at 12:00, total 207
+    for at, likes in (("2026-09-23T12:30:00Z", 150), ("2026-09-23T18:00:00Z", 190)):
+        watched.conn.execute(
+            "INSERT INTO bsky_engagement(uri, snapshot_at, likes, reposts, replies, quotes) "
+            "VALUES (?,?,?,?,?,?)",
+            (BC_POST, at, likes, 52, 9, 6),
+        )
+    watched.conn.commit()
+    rows = watched.posts("ship-story", since_seconds=7 * 86400)
+    m = {x["uri"]: x for x in watched.movers(rows)}
+    # 18:00 is compared with 12:30 (the newest snapshot at least an hour older), not 12:00
+    assert m[BC_POST]["previous_at"] == "2026-09-23T12:30:00Z" and m[BC_POST]["delta"] == 40
+    # with only two snapshots a minute apart, the earlier one is used
+    watched.conn.execute(
+        "INSERT INTO bsky_engagement(uri, snapshot_at, likes, reposts, replies, quotes) "
+        "VALUES (?,?,?,?,?,?)",
+        (ALICE_POST, "2026-09-23T12:01:00Z", 20, 3, 1, 0),
+    )
+    watched.conn.commit()
+    m = {x["uri"]: x for x in watched.movers(rows)}
+    assert m[ALICE_POST]["previous_at"] == "2026-09-23T12:00:00Z" and m[ALICE_POST]["delta"] == 8

@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from ttw_bsky import TOOL, digest, xrpc
 from ttw_core import paths, report, store
 from ttw_core.fetch import Fetcher, FetchResult, default_fetcher
-from ttw_core.timeutil import format_interval, iso_z, utcnow
+from ttw_core.timeutil import format_interval, iso_z, parse_dt, utcnow
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -28,6 +28,8 @@ MAX_PAGES = 20
 THREAD_DEPTH = 100
 # Pauses before retrying an edge refusal on the fallback host (seconds).
 EDGE_BACKOFF = (5.0, 15.0)
+# Movers compare the latest snapshot with the newest one at least this much older.
+MOVER_MIN_GAP = 3600
 
 
 @dataclass
@@ -355,24 +357,52 @@ class BskyMonitor:
         return created is not None and created >= since
 
     def _paged(
-        self, method: str, params: dict, key: str, note: str, summary: PullSummary, since: str
+        self,
+        method: str,
+        params: dict,
+        key: str,
+        note: str,
+        summary: PullSummary,
+        since: str,
+        page_by: str = "cursor",
     ) -> list[tuple[dict, int]]:
-        """Follow cursors, returning (item, capture_id) pairs. Stops on error or MAX_PAGES."""
+        """Follow pages, returning (item, capture_id) pairs. Stops on error or MAX_PAGES.
+
+        page_by "cursor" uses the API cursor. page_by "until" re-issues the query with
+        until set to the oldest createdAt of the previous page, because the AppView's
+        edge refuses searchPosts requests that carry a cursor (see README); the overlap
+        at the boundary is removed by URI.
+        """
         items: list[tuple[dict, int]] = []
-        cursor = None
+        seen: set[str] = set()
+        extra: dict = {}
         for page in range(1, MAX_PAGES + 1):
-            call = self.call(method, {**params, "cursor": cursor}, note=f"{note} page {page}")
+            call = self.call(method, {**params, **extra}, note=f"{note} page {page}")
             summary.requests += len(call.results)
             if call.data is None:
                 summary.errors.append(call.error or f"{method}: no data")
                 break
-            page_items = call.data.get(key) or []
-            items.extend((item, call.capture_id) for item in page_items)
-            cursor = call.data.get("cursor")
-            if not cursor or not page_items:
+            page_items = [
+                item for item in call.data.get(key) or [] if _view_of(item)["uri"] not in seen
+            ]
+            if not page_items:
                 break
+            seen.update(_view_of(item)["uri"] for item in page_items)
+            items.extend((item, call.capture_id) for item in page_items)
             if not self._in_window(_view_of(page_items[-1]), since):
                 break
+            if page_by == "until":
+                oldest = min(
+                    (_view_of(i).get("record") or {}).get("createdAt") or "" for i in page_items
+                )
+                if not oldest or len(page_items) < params.get("limit", 0):
+                    break
+                extra = {"until": oldest}
+            else:
+                cursor = call.data.get("cursor")
+                if not cursor:
+                    break
+                extra = {"cursor": cursor}
         return items
 
     def pull(self, set_name: str | None = None, since_seconds: int = 86400) -> PullSummary:
@@ -393,7 +423,13 @@ class BskyMonitor:
         for term in self._terms(set_name):
             params = {"q": term["query"], "sort": "latest", "since": since, "limit": SEARCH_PAGE}
             items = self._paged(
-                xrpc.SEARCH_POSTS, params, "posts", f"searchPosts {term['query']}", summary, since
+                xrpc.SEARCH_POSTS,
+                params,
+                "posts",
+                f"searchPosts {term['query']}",
+                summary,
+                since,
+                page_by="until",
             )
             for view, capture_id in items:
                 if not self._in_window(view, since):
@@ -586,17 +622,36 @@ class BskyMonitor:
         return self.conn.execute(sql, args).fetchall()
 
     def movers(self, rows: list[sqlite3.Row]) -> list[dict]:
-        """Posts whose engagement rose most between their last two snapshots."""
+        """Posts whose engagement rose most since the previous snapshot.
+
+        The previous snapshot is the newest one at least MOVER_MIN_GAP seconds older
+        than the latest, so a pull followed by a snapshot a minute later still compares
+        against something meaningful; when no snapshot is that old, the one just before
+        the latest is used.
+        """
         out: list[dict] = []
         for row in rows:
-            last_two = self.conn.execute(
+            latest = self.conn.execute(
                 """SELECT snapshot_at, likes, reposts, replies, quotes FROM bsky_engagement
-                   WHERE uri = ? ORDER BY snapshot_at DESC, id DESC LIMIT 2""",
+                   WHERE uri = ? ORDER BY snapshot_at DESC, id DESC LIMIT 1""",
                 (row["uri"],),
-            ).fetchall()
-            if len(last_two) < 2:
+            ).fetchone()
+            if latest is None:
                 continue
-            latest, previous = last_two
+            cutoff = iso_z(parse_dt(latest["snapshot_at"]) - timedelta(seconds=MOVER_MIN_GAP))
+            previous = self.conn.execute(
+                """SELECT snapshot_at, likes, reposts, replies, quotes FROM bsky_engagement
+                   WHERE uri = ? AND snapshot_at <= ? ORDER BY snapshot_at DESC, id DESC LIMIT 1""",
+                (row["uri"], cutoff),
+            ).fetchone()
+            if previous is None:
+                previous = self.conn.execute(
+                    """SELECT snapshot_at, likes, reposts, replies, quotes FROM bsky_engagement
+                       WHERE uri = ? ORDER BY snapshot_at DESC, id DESC LIMIT 1 OFFSET 1""",
+                    (row["uri"],),
+                ).fetchone()
+            if previous is None:
+                continue
             delta = digest.total(latest) - digest.total(previous)
             if delta <= 0:
                 continue
