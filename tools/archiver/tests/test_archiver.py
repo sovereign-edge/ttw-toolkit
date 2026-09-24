@@ -154,6 +154,45 @@ def test_wayback_save_links_latest_capture(arch):
     assert len(arch.snapshots_for(tracked["id"])) == 2  # earliest + saved, no duplicate
 
 
+def test_wayback_failure_is_recorded(arch, routes):
+    tracked, _, _ = arch.add(STORY)
+    routes[f"https://web.archive.org/save/{STORY}"] = httpx.Response(429, content=b"slow down")
+    snap, result = arch.wayback_save(tracked)
+    assert snap is None and result.status == 429
+    attempts = arch.attempts_for(tracked["id"])
+    assert len(attempts) == 1 and not attempts[0]["ok"] and attempts[0]["status"] == 429
+    assert "429" in attempts[0]["detail"]
+    assert [r["kind"] for r in arch.snapshots_for(tracked["id"])] == ["earliest"]
+    body, _, counts = arch.report_markdown(tracked)
+    assert "### Failed Save Page Now submissions" in body and "status 429" in body
+    assert counts["failed wayback submissions"] == 1
+
+
+def test_backdated_import_slots_into_timeline(arch, routes, tmp_path):
+    # live capture first (NOW), then an archive copy from five days earlier is imported
+    tracked, live, _ = arch.add(STORY)
+    routes[STORY] = html_response(fx("article_v2.html"))
+    old = tmp_path / "wayback_copy.html"
+    old.write_bytes(fx("article_v1_template_churn.html"))
+    imp = arch.import_file(old, STORY, captured_at="2026-09-18T17:29:10Z")
+    assert imp.changed is None  # nothing earlier than it in time
+    ordered = [c["id"] for c in arch.captures_for(tracked["id"])]
+    assert ordered == [imp.capture_id, live.capture_id]
+    d = arch.diff(tracked)  # default: previous vs latest in capture time
+    assert (d["from_capture"], d["to_capture"]) == (imp.capture_id, live.capture_id)
+    assert not d["changed"]
+    # the backdated import must not make the URL due for a scheduled run
+    arch.track(STORY, every="6h")
+    assert arch.resolve(STORY)["last_capture_at"] == live_at(arch, live.capture_id)
+    assert arch.due(NOW + timedelta(hours=1)) == []
+
+
+def live_at(arch, capture_id):
+    return arch.conn.execute(
+        "SELECT captured_at FROM captures WHERE id = ?", (capture_id,)
+    ).fetchone()[0]
+
+
 def test_report_renders(arch, routes, data_dir):
     tracked, _, _ = arch.add(STORY, label="story")
     routes[STORY] = html_response(fx("article_v2.html"))

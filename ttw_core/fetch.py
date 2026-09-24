@@ -156,8 +156,15 @@ class Fetcher:
     # fetch ----------------------------------------------------------------------
 
     def get(
-        self, url: str, *, check_robots: bool = True, headers: dict | None = None
+        self,
+        url: str,
+        *,
+        check_robots: bool = True,
+        headers: dict | None = None,
+        retries: int | None = None,
     ) -> FetchResult:
+        """GET url. retries overrides the instance default for this call (0 disables)."""
+        max_retries = self.retries if retries is None else retries
         captured_at = iso_z(self._now())
         if check_robots and not self.robots_allows(url):
             return FetchResult(
@@ -200,7 +207,7 @@ class Fetcher:
                 last_resp = resp
             else:
                 last_resp = None
-            if attempt >= self.retries:
+            if attempt >= max_retries:
                 break
             attempt += 1
             self._sleep(self.backoff * attempt)

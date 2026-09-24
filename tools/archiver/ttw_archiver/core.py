@@ -148,7 +148,7 @@ class Archiver:
     def captures_for(self, tracked_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
             """SELECT c.*, ac.kind FROM captures c JOIN archiver_captures ac ON ac.capture_id = c.id
-               WHERE ac.tracked_id = ? ORDER BY c.id""",
+               WHERE ac.tracked_id = ? ORDER BY c.captured_at, c.id""",
             (tracked_id,),
         ).fetchall()
 
@@ -159,9 +159,11 @@ class Archiver:
                  WHERE ac.tracked_id = ? AND c.text_path IS NOT NULL"""
         args: list[object] = [tracked_id]
         if before_capture_id is not None:
-            sql += " AND c.id < ?"
-            args.append(before_capture_id)
-        sql += " ORDER BY c.id DESC LIMIT 1"
+            # "before" in capture time, so a backdated manual import slots into the timeline
+            sql += """ AND (c.captured_at, c.id) < (
+                (SELECT captured_at FROM captures WHERE id = ?), ?)"""
+            args += [before_capture_id, before_capture_id]
+        sql += " ORDER BY c.captured_at DESC, c.id DESC LIMIT 1"
         return self.conn.execute(sql, args).fetchone()
 
     def _store(
@@ -213,9 +215,13 @@ class Archiver:
             "INSERT INTO archiver_captures(capture_id, tracked_id, kind) VALUES (?,?,?)",
             (capture_id, tracked["id"], kind),
         )
-        self.conn.execute(
-            "UPDATE tracked_urls SET last_capture_at = ? WHERE id = ?", (captured_at, tracked["id"])
-        )
+        if kind != "manual_import":
+            # Manual imports may be backdated and are not scheduled work, so they leave
+            # the schedule alone; otherwise an old archive copy would make the URL due.
+            self.conn.execute(
+                "UPDATE tracked_urls SET last_capture_at = ? WHERE id = ?",
+                (captured_at, tracked["id"]),
+            )
         self.conn.commit()
         outcome = CaptureOutcome(
             tracked_id=tracked["id"],
@@ -411,11 +417,24 @@ class Archiver:
             (tracked["id"],),
         ).fetchone()
         snap, result = wb.save_page_now(self.fetcher, tracked["url"])
+        detail = None if snap else (result.error or result.reason or "no archive URL in response")
+        self.conn.execute(
+            """INSERT INTO wayback_attempts(tracked_id, attempted_at, status, ok, detail)
+               VALUES (?,?,?,?,?)""",
+            (tracked["id"], result.captured_at, result.status, snap is not None, detail),
+        )
+        self.conn.commit()
         if snap is not None:
             self._record_snapshot(
                 tracked["id"], snap, "saved", latest["capture_id"] if latest else None
             )
         return snap, result
+
+    def attempts_for(self, tracked_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM wayback_attempts WHERE tracked_id = ? ORDER BY attempted_at, id",
+            (tracked_id,),
+        ).fetchall()
 
     def snapshots_for(self, tracked_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -430,6 +449,7 @@ class Archiver:
         caps = self.captures_for(tracked["id"])
         diffs = self.diffs_for(tracked["id"])
         snaps = self.snapshots_for(tracked["id"])
+        attempts = self.attempts_for(tracked["id"])
         changed_by_to = {d["to_capture"]: bool(d["changed"]) for d in diffs}
 
         rows = []
@@ -481,6 +501,13 @@ class Archiver:
             when = s["archived_at"] or "unknown time"
             body.append(f"- {s['kind']}: {when}, <{s['archive_url']}>")
         body.append("")
+        failed = [a for a in attempts if not a["ok"]]
+        if failed:
+            body += ["### Failed Save Page Now submissions", ""]
+            for a in failed:
+                status = a["status"] if a["status"] is not None else "no response"
+                body.append(f"- {a['attempted_at']}: status {status}, {a['detail']}")
+            body.append("")
 
         params = {
             "url": tracked["url"],
@@ -493,6 +520,7 @@ class Archiver:
             "diffs": len(diffs),
             "material changes": sum(1 for d in diffs if d["changed"]),
             "wayback snapshots": len(snaps),
+            "failed wayback submissions": sum(1 for a in attempts if not a["ok"]),
         }
         return "\n".join(body), params, counts
 

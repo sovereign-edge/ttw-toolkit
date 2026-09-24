@@ -46,7 +46,8 @@ def parse_spn_response(result: FetchResult) -> Snapshot | None:
 
 
 def save_page_now(fetcher: Fetcher, url: str) -> tuple[Snapshot | None, FetchResult]:
-    result = fetcher.get(SPN_URL + url, check_robots=False)
+    # SPN answers 429 when the anonymous per-IP quota is spent; retrying burns more quota.
+    result = fetcher.get(SPN_URL + url, check_robots=False, retries=0)
     if result.status is None or result.status >= 400:
         return None, result
     return parse_spn_response(result), result

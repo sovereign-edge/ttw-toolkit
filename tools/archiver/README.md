@@ -69,8 +69,22 @@ uv run ttw-archive import saved.html --url https://example.com/story --captured-
 ```
 
 The import enters the same evidence chain with the note `manual_import: <filename>`
-and is diffed against the previous capture with text. Importing the same file twice
-is a no-op.
+and is diffed against the neighbouring capture in capture time. Importing the same
+file twice is a no-op. `--captured-at` lets you backdate a copy obtained elsewhere
+(a Wayback snapshot, a copy someone sent you); the timeline and the default diff are
+ordered by capture time, so a backdated import slots in before later live captures.
+Manual imports never touch the schedule, so a backdated import does not make the URL
+due for `run`.
+
+Two caveats learned from the recorded run:
+
+- A browser-saved copy is the rendered DOM, not the server HTML. Embedded social
+  posts are a common difference: the server HTML carries the embed's fallback text,
+  the rendered page replaces it with an iframe, so the diff shows the embed text as
+  "removed". Read a diff between a fetch and a manual import with that in mind.
+- A browser on a European IP may get a site's "unavailable for legal reasons" page
+  (CNN does this) while the plain fetch gets the article. Check the saved copy is the
+  article before importing it.
 
 ### Wayback
 
@@ -79,6 +93,22 @@ pre-existing versions are known. `wayback` submits the URL to Save Page Now and
 records the returned archive URL and timestamp in `wayback_snapshots`, linked to the
 latest capture. Both are API calls, so robots.txt is not consulted for archive.org;
 the rate limiter still applies.
+
+Every submission, successful or not, is logged in `wayback_attempts` and failed ones
+appear in the report, so a failed archive never looks like an absence of attempts.
+The anonymous Save Page Now endpoint is rate limited per IP and answers 429 (quota
+spent) or 500 (overloaded) fairly often; the tool does not retry those, since retrying
+burns quota. Run `wayback` again later. The authenticated SPN2 API with a research
+account's keys is a phase 2 option if this becomes a problem.
+
+To bring an existing Wayback snapshot into the evidence chain, download it with the
+`id_` flag (original bytes, no Wayback toolbar) and import it backdated:
+
+```bash
+curl -A "ttw-toolkit (research)" -o snapshot.html \
+  "https://web.archive.org/web/20260918172910id_/https://www.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship"
+uv run ttw-archive import snapshot.html --url "https://www.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship" --captured-at 2026-09-18T17:29:10Z
+```
 
 ## Worked example
 
@@ -95,8 +125,9 @@ uv run ttw-archive report 1
 
 The report lands at `data/reports/archiver/<yyyy-mm-dd>_<label>.md`: a header, a
 table of captures (id, UTC time, status, short sha256, kind, changed yes/no), one
-section per diff with the unified diff in a code block, then Wayback links. The
-recorded run for the three sample URLs is in `data/reports/archiver/`.
+section per diff with the unified diff in a code block, then Wayback links and any
+failed Save Page Now submissions. The recorded run for the three sample URLs is in
+`data/reports/archiver/`, with a summary in `2026-09-24_recorded-run.md`.
 
 ## Python API
 

@@ -108,3 +108,19 @@ def test_network_error_after_retries():
     assert r.status is None and not r.refused
     assert "ConnectError" in r.error
     assert r.reason == "network error after retries"
+
+
+def test_retries_can_be_disabled_per_call():
+    hits = []
+
+    def slow_down(request):
+        hits.append(1)
+        return httpx.Response(429, content=b"slow down")
+
+    routes = {
+        "https://site.test/robots.txt": httpx.Response(404),
+        "https://site.test/page": slow_down,
+    }
+    r = make_fetcher(routes).get("https://site.test/page", retries=0)
+    assert r.status == 429
+    assert len(hits) == 1
