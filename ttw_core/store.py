@@ -137,7 +137,13 @@ class CaptureRow:
     note: str | None = None
 
 
-def insert_capture(conn: sqlite3.Connection, row: CaptureRow) -> int:
+def insert_capture(conn: sqlite3.Connection, row: CaptureRow, data_dir: Path | None = None) -> int:
+    """Insert a captures row; if its raw file exists under data_dir, also append a WARC record.
+
+    A WARC failure never loses the capture: the warc columns stay NULL and the error is
+    appended to note as "; warc: <error>".
+    """
+    data_dir = data_dir or paths.data_dir()
     cur = conn.execute(
         """INSERT INTO captures(tool, requested_url, final_url, status, captured_at, sha256,
                                 raw_path, text_path, lang, headers_json, note)
@@ -156,8 +162,38 @@ def insert_capture(conn: sqlite3.Connection, row: CaptureRow) -> int:
             row.note,
         ),
     )
+    capture_id = int(cur.lastrowid)
+    raw_abs = data_dir / row.raw_path if row.raw_path else None
+    if raw_abs is not None and not raw_abs.is_absolute():
+        raw_abs = data_dir / raw_abs
+    if raw_abs is not None and raw_abs.is_file():
+        try:
+            warc_path, record_id = _append_warc(data_dir, row, raw_abs.read_bytes())
+        except Exception as exc:  # noqa: BLE001 - any failure must not lose the capture
+            note = f"{row.note}; warc: {exc}" if row.note else f"warc: {exc}"
+            conn.execute("UPDATE captures SET note = ? WHERE id = ?", (note, capture_id))
+        else:
+            conn.execute(
+                "UPDATE captures SET warc_path = ?, warc_record_id = ? WHERE id = ?",
+                (warc_path, record_id, capture_id),
+            )
     conn.commit()
-    return int(cur.lastrowid)
+    return capture_id
+
+
+def _append_warc(data_dir: Path, row: CaptureRow, body: bytes) -> tuple[str, str]:
+    from ttw_core import warc
+
+    return warc.append_capture_record(
+        data_dir,
+        row.tool,
+        row.requested_url,
+        row.final_url,
+        row.status,
+        row.headers_json,
+        body,
+        row.captured_at,
+    )
 
 
 def get_capture(conn: sqlite3.Connection, capture_id: int) -> sqlite3.Row | None:
