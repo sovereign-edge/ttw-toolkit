@@ -124,3 +124,58 @@ def test_retries_can_be_disabled_per_call():
     r = make_fetcher(routes).get("https://site.test/page", retries=0)
     assert r.status == 429
     assert len(hits) == 1
+
+
+def test_post_sends_form_body_without_robots_check():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url), request.content, dict(request.headers)))
+        if "robots.txt" in str(request.url):
+            return httpx.Response(200, content=b"User-agent: *\nDisallow: /\n")
+        return httpx.Response(
+            200, content=b'{"job_id": "j1"}', headers={"content-type": "application/json"}
+        )
+
+    f = make_fetcher({})
+    f.client = httpx.Client(transport=httpx.MockTransport(handler))
+    r = f.post(
+        "https://api.test/save",
+        data={"url": "https://x/y", "capture_all": "1"},
+        headers={"Authorization": "LOW a:b"},
+    )
+    assert r.ok and r.body == b'{"job_id": "j1"}'
+    assert [m for m, *_ in seen] == ["POST"]
+    assert seen[0][2] == b"url=https%3A%2F%2Fx%2Fy&capture_all=1"
+    assert seen[0][3]["authorization"] == "LOW a:b"
+    assert r.captured_at.endswith("Z")
+
+
+def test_post_raw_content_and_network_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.content == b"\x30\x00"
+        raise httpx.ConnectError("refused")
+
+    f = make_fetcher({})
+    f.client = httpx.Client(transport=httpx.MockTransport(handler))
+    r = f.post(
+        "https://tsa.test/tsr",
+        content=b"\x30\x00",
+        headers={"Content-Type": "application/timestamp-query"},
+    )
+    assert r.status is None and "ConnectError" in r.error
+
+
+def test_post_does_not_retry_by_default():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, content=b"busy")
+
+    f = make_fetcher({})
+    f.client = httpx.Client(transport=httpx.MockTransport(handler))
+    r = f.post("https://api.test/x", data={"a": "b"})
+    assert r.status == 503 and len(calls) == 1
+    r = f.post("https://api.test/x", data={"a": "b"}, retries=1)
+    assert len(calls) == 3

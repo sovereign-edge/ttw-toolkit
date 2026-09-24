@@ -237,6 +237,77 @@ class Fetcher:
             reason="network error after retries",
         )
 
+    def post(
+        self,
+        url: str,
+        *,
+        data: dict[str, str] | None = None,
+        content: bytes | None = None,
+        headers: dict | None = None,
+        retries: int = 0,
+    ) -> FetchResult:
+        """POST url with a form body (data) or raw bytes (content).
+
+        Mirrors get: rate limited per host, captured headers, a FetchResult with
+        status None and an error on network failure. robots.txt is not consulted
+        (POST targets are APIs) and retries are off unless asked for.
+        """
+        host = urlsplit(url).netloc
+        attempt = 0
+        last_error: str | None = None
+        last_resp: httpx.Response | None = None
+        captured_at = iso_z(self._now())
+        while True:
+            self.limiter.wait(host)
+            captured_at = iso_z(self._now())
+            try:
+                resp = self.client.post(url, data=data, content=content, headers=headers or {})
+            except httpx.HTTPError as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                resp = None
+            if resp is not None and resp.status_code not in RETRY_STATUSES:
+                return self._result(url, resp, captured_at)
+            if resp is not None:
+                last_error = f"HTTP {resp.status_code}"
+                last_resp = resp
+            else:
+                last_resp = None
+            if attempt >= retries:
+                break
+            attempt += 1
+            self._sleep(self.backoff * attempt)
+        if last_resp is not None:
+            return self._result(url, last_resp, captured_at, error=last_error)
+        return FetchResult(
+            requested_url=url,
+            final_url=url,
+            status=None,
+            headers=[],
+            body=b"",
+            sha256=sha256_hex(b""),
+            captured_at=captured_at,
+            error=last_error,
+            reason="network error after retries",
+        )
+
+    @staticmethod
+    def _result(
+        url: str, resp: httpx.Response, captured_at: str, error: str | None = None
+    ) -> FetchResult:
+        body = resp.content
+        return FetchResult(
+            requested_url=url,
+            final_url=str(resp.url),
+            status=resp.status_code,
+            headers=list(resp.headers.multi_items()),
+            body=body,
+            sha256=sha256_hex(body),
+            captured_at=captured_at,
+            history=[(r.status_code, str(r.url)) for r in resp.history],
+            reason=_reason_for(resp.status_code),
+            error=error,
+        )
+
 
 def _reason_for(status: int) -> str | None:
     if status == 403:
