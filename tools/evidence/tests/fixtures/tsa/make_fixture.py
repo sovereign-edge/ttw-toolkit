@@ -75,19 +75,21 @@ def sh(*args: str, cwd: Path) -> None:
     subprocess.run(list(args), cwd=cwd, check=True, capture_output=True)
 
 
-def main() -> None:
-    digest = manifest_digest()
+def build(digest: str, out_dir: Path, key: str) -> None:
+    """key is an openssl -newkey argument: rsa:2048, or ec -pkeyopt ec_paramgen_curve:P-256."""
+    out_dir.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "tsa.cnf").write_text(TSA_CNF.format(dir=str(work)))
         (work / "serial").write_text("01\n")
         cnf = str(work / "tsa.cnf")
+        newkey = key.split()
         sh(
             "openssl",
             "req",
             "-x509",
             "-newkey",
-            "rsa:2048",
+            *newkey,
             "-nodes",
             "-keyout",
             "ca.key",
@@ -107,7 +109,7 @@ def main() -> None:
             "openssl",
             "req",
             "-newkey",
-            "rsa:2048",
+            *newkey,
             "-nodes",
             "-keyout",
             "tsa.key",
@@ -155,9 +157,15 @@ def main() -> None:
             cwd=work,
         )
         for name in ("cacert.pem", "tsa.crt", "manifest.sha256.tsq", "manifest.sha256.tsr"):
-            (HERE / name).write_bytes((work / name).read_bytes())
+            (out_dir / name).write_bytes((work / name).read_bytes())
+
+
+def main() -> None:
+    digest = manifest_digest()
+    build(digest, HERE, "rsa:2048")
+    build(digest, HERE / "ec", "ec -pkeyopt ec_paramgen_curve:P-256")  # freetsa signs with EC
     (HERE / "DIGEST").write_text(digest + "\n")
-    print("fixture written for manifest sha256", digest)
+    print("fixtures written for manifest sha256", digest)
 
 
 if __name__ == "__main__":

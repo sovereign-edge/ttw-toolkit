@@ -585,6 +585,16 @@ class Evidence:
             detail = f"{iso_z(when)} by {ts['tsa_url']}"
             if cert is None:
                 detail += " (embedded certificate only)"
+            if not ts["verified"]:
+                # stored earlier as unverified (for example before EC signatures were
+                # supported); the token checks out now, so the row says so
+                self.conn.execute(
+                    "UPDATE evidence_timestamps SET verified = 1, error = NULL, "
+                    "timestamp_utc = ? WHERE id = ?",
+                    (iso_z(when), ts["id"]),
+                )
+                self.conn.commit()
+                detail += "; row marked verified"
             lines.append(VerifyLine("timestamp", ts["token_path"], "ok", detail))
         return lines
 

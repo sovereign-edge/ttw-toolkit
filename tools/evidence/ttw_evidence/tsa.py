@@ -7,6 +7,7 @@ is not used because it brings its own HTTP stack (requests) and no capture.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 from dataclasses import dataclass
@@ -14,7 +15,13 @@ from datetime import datetime
 from pathlib import Path
 
 import rfc3161ng
+import rfc3161ng.api
+from cryptography import x509
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from pyasn1.codec.der import decoder, encoder
+from pyasn1.type import univ
 
 from ttw_core.fetch import Fetcher
 from ttw_core.timeutil import iso_z, to_utc
@@ -99,31 +106,85 @@ def verify_token(
 ) -> datetime:
     """Check imprint, nonce and signature; return the token's genTime as aware UTC.
 
-    certificate is the TSA signer certificate (PEM or DER). Without it the certificate
-    embedded in the token is used, which proves integrity but not who signed.
+    certificate is the TSA signer certificate (PEM or DER). Without it every certificate
+    embedded in the token is tried, which proves integrity but not who signed.
+    rfc3161ng.check_timestamp is not used: it only handles RSA signatures and freetsa
+    signs with an EC key.
     """
     if certificate:
-        rfc3161ng.check_timestamp(
-            token, certificate=certificate, digest=digest, hashname=HASHNAME, nonce=nonce
-        )
-        return to_utc(rfc3161ng.get_timestamp(token, naive=False))
-    # No signer certificate given: try every certificate embedded in the token. rfc3161ng
-    # would only try the first, which is the CA when the TSA includes its chain.
-    candidates = embedded_certificates(token)
-    if not candidates:
-        raise ValueError("token carries no certificate and none was given")
+        candidates = [_load_certificate(certificate)]
+    else:
+        candidates = [x509.load_der_x509_certificate(der) for der in embedded_certificates(token)]
+        if not candidates:
+            raise ValueError("token carries no certificate and none was given")
+    tst, _ = decoder.decode(token, asn1Spec=rfc3161ng.TimeStampToken())
+    signature, data, hash_name = _signed_material(tst, digest, nonce)
+    hash_cls = getattr(hashes, hash_name.upper())
     last: Exception | None = None
-    for der in candidates:
+    for cert in candidates:
+        pub = cert.public_key()
         try:
-            rfc3161ng.check_timestamp(
-                token, certificate=der, digest=digest, hashname=HASHNAME, nonce=nonce
-            )
-            return to_utc(rfc3161ng.get_timestamp(token, naive=False))
-        except Exception as exc:  # noqa: BLE001 - try the next certificate
+            if isinstance(pub, rsa.RSAPublicKey):
+                pub.verify(signature, data, padding.PKCS1v15(), hash_cls())
+            elif isinstance(pub, ec.EllipticCurvePublicKey):
+                pub.verify(signature, data, ec.ECDSA(hash_cls()))
+            else:
+                raise ValueError(f"unsupported signer key type {type(pub).__name__}")
+        except InvalidSignature as exc:
             last = exc
-            if isinstance(exc, ValueError):  # imprint or nonce mismatch: no point continuing
-                raise
-    raise ValueError(f"no embedded certificate verifies the signature: {last}")
+            continue
+        return to_utc(rfc3161ng.get_timestamp(token, naive=False))
+    raise ValueError(f"signature does not verify with the given or embedded certificate: {last!r}")
+
+
+def _load_certificate(data: bytes) -> x509.Certificate:
+    if b"-----BEGIN CERTIFICATE-----" in data:
+        return x509.load_pem_x509_certificate(data)
+    return x509.load_der_x509_certificate(data)
+
+
+def _signed_material(tst, digest: bytes, nonce: int | None) -> tuple[bytes, bytes, str]:
+    """Validate the token structure (as rfc3161ng does) and return what was signed.
+
+    Returns (signature bytes, signed data bytes, digest algorithm name).
+    """
+    imprint = tst.tst_info.message_imprint
+    if imprint.hash_algorithm[0] != rfc3161ng.get_hash_oid(HASHNAME):
+        raise ValueError("message imprint uses another hash algorithm")
+    if bytes(imprint.hashed_message) != digest:
+        raise ValueError("Message imprint mismatch")
+    if nonce is not None and int(tst.tst_info["nonce"]) != int(nonce):
+        raise ValueError("nonce is different or missing")
+    signed = tst.content
+    if not len(signed["signerInfos"]):
+        raise ValueError("No signature")
+    if signed["contentInfo"]["contentType"] != rfc3161ng.id_ct_TSTInfo:
+        raise ValueError("Signed content type is wrong")
+    signer = signed["signerInfos"][0]
+    content = bytes(
+        decoder.decode(bytes(signed["contentInfo"]["content"]), asn1Spec=univ.OctetString())[0]
+    )
+    hash_name = rfc3161ng.api.get_hash_from_oid(signer["digestAlgorithm"]["algorithm"])
+    attrs = signer["authenticatedAttributes"]
+    if len(attrs):
+        content_digest = hashlib.new(hash_name, content).digest()
+        for attr in attrs:
+            if attr[0] == rfc3161ng.api.id_attribute_messageDigest:
+                signed_digest = bytes(
+                    decoder.decode(bytes(attr[1][0]), asn1Spec=univ.OctetString())[0]
+                )
+                if signed_digest != content_digest:
+                    raise ValueError("Content digest != signed digest")
+                attr_set = univ.SetOf()
+                for i, x in enumerate(attrs):
+                    attr_set.setComponentByPosition(i, x)
+                data = encoder.encode(attr_set)
+                break
+        else:
+            raise ValueError("No signed digest")
+    else:
+        data = content
+    return bytes(signer["encryptedDigest"]), data, hash_name
 
 
 def embedded_certificates(token: bytes) -> list[bytes]:

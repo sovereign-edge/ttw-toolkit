@@ -43,20 +43,58 @@ def stamped(data_dir):
     conn.close()
 
 
-def test_fixture_token_parses_and_verifies():
-    tsr = (TSA_FX / "manifest.sha256.tsr").read_bytes()
+@pytest.mark.parametrize("keytype", ["rsa", "ec"])
+def test_fixture_token_parses_and_verifies(keytype):
+    fx = TSA_FX if keytype == "rsa" else TSA_FX / "ec"
+    tsr = (fx / "manifest.sha256.tsr").read_bytes()
     parsed = tsa.parse_response(tsr)
     assert parsed.status == 0 and parsed.status_text == "granted" and parsed.token
-    when = tsa.verify_token(
-        parsed.token, bytes.fromhex(DIGEST), (TSA_FX / "tsa.crt").read_bytes(), NONCE
-    )
+    cert = (fx / "tsa.crt").read_bytes()
+    when = tsa.verify_token(parsed.token, bytes.fromhex(DIGEST), cert, NONCE)
     assert when.tzinfo is not None and when.year == 2026
-    with pytest.raises(ValueError):
-        tsa.verify_token(parsed.token, bytes.fromhex("00" * 32), (TSA_FX / "tsa.crt").read_bytes())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="imprint"):
+        tsa.verify_token(parsed.token, bytes.fromhex("00" * 32), cert)
+    with pytest.raises(ValueError, match="nonce"):
         tsa.verify_token(parsed.token, bytes.fromhex(DIGEST), None, nonce=NONCE + 1)
-    # without a certificate the embedded one is used
+    # without a certificate the embedded ones are tried (the CA comes first in the chain)
+    assert len(tsa.embedded_certificates(parsed.token)) == 2
     assert tsa.verify_token(parsed.token, bytes.fromhex(DIGEST)).year == 2026
+    # the wrong signer certificate does not verify
+    other = (TSA_FX / ("ec" if keytype == "rsa" else ".") / "tsa.crt").read_bytes()
+    with pytest.raises(ValueError, match="signature does not verify"):
+        tsa.verify_token(parsed.token, bytes.fromhex(DIGEST), other)
+
+
+def test_ec_signed_token_through_the_timestamp_command(data_dir):
+    fx = TSA_FX / "ec"
+    conn = store.connect(data_dir / "ttw.db")
+    routes = _routes(tsr=(fx / "manifest.sha256.tsr").read_bytes())
+    routes[tsa.DEFAULT_CERT_URLS["tsa.crt"]] = httpx.Response(
+        200, content=(fx / "tsa.crt").read_bytes()
+    )
+    routes[tsa.DEFAULT_CERT_URLS["cacert.pem"]] = httpx.Response(
+        200, content=(fx / "cacert.pem").read_bytes()
+    )
+    ev = Evidence(conn=conn, data_dir=data_dir, now=NOW, fetcher=make_fetcher(routes))
+    add_capture(ev, b"alpha", with_warc=False)
+    ev.manifest("2026-09-24")
+    r = ev.timestamp("2026-09-24", nonce=NONCE, ots=False)[0]
+    assert r.verified and r.error is None
+    assert [ln.result for ln in ev.verify("2026-09-24") if ln.kind == "timestamp"] == ["ok"]
+    conn.close()
+
+
+def test_verify_marks_a_previously_unverified_token(stamped, data_dir):
+    ev, _ = stamped
+    r = ev.timestamp("2026-09-24", nonce=NONCE, ots=False)[0]
+    ev.conn.execute(
+        "UPDATE evidence_timestamps SET verified = 0, error = 'old verifier' WHERE id = ?", (r.id,)
+    )
+    ev.conn.commit()
+    lines = [ln for ln in ev.verify("2026-09-24") if ln.kind == "timestamp"]
+    assert lines[0].result == "ok" and "row marked verified" in lines[0].detail
+    row = ev.timestamps()[0]
+    assert row["verified"] and row["error"] is None
 
 
 def test_build_request_is_sha256_with_nonce_and_cert_request():
