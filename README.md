@@ -10,7 +10,12 @@ and one SQLite database at `data/ttw.db`.
 ttw-toolkit/
   ttw_core/            shared library: fetch, store, extract, report, timeutil
   ttw_core/migrations/ plain SQL migrations for shared tables
-  tools/archiver/      tool 1: article archiver and differ (ttw-archive)
+  tools/archiver/           tool 1: article archiver and differ (ttw-archive)
+  tools/bsky_monitor/       tool 2: Bluesky keyword and account monitor (ttw-bsky)
+  tools/reddit_collector/   tool 3: Reddit thread and search collector (ttw-reddit)
+  tools/official_watch/     tool 4: official source watcher (ttw-watch)
+  tools/propagation_tracer/ tool 5: story propagation tracer (ttw-trace)
+  tools/app/                local web app over all of the above (ttw-app)
   tests/               ttw_core tests and fixtures (offline only)
   data/                evidence store (raw, text, db are gitignored; reports are committed)
 ```
@@ -25,6 +30,15 @@ uv sync --all-packages
 
 That creates `.venv` with every tool installed in editable mode. Run a tool with
 `uv run ttw-archive ...` or activate the venv and call it directly.
+
+To use everything from one place, start the local web app:
+
+```bash
+uv run ttw-app
+```
+
+It serves http://127.0.0.1:8765/ (localhost only) with one page per tool, a job
+queue for long commands, and a reader for every report. See [tools/app](tools/app/README.md).
 
 ## Conventions
 
@@ -54,10 +68,11 @@ uv run ruff check .
 | Tool | Command | Status |
 | --- | --- | --- |
 | [archiver](tools/archiver/README.md) | `ttw-archive` | built |
-| bsky-monitor | `ttw-bsky` | planned |
-| official-watch | `ttw-watch` | planned |
-| reddit-collector | `ttw-reddit` | planned |
-| propagation-tracer | `ttw-trace` | planned |
+| [bsky-monitor](tools/bsky_monitor/README.md) | `ttw-bsky` | built |
+| [official-watch](tools/official_watch/README.md) | `ttw-watch` | built |
+| [reddit-collector](tools/reddit_collector/README.md) | `ttw-reddit` | built (live use needs research credentials) |
+| [propagation-tracer](tools/propagation_tracer/README.md) | `ttw-trace` | built |
+| [app](tools/app/README.md) | `ttw-app` | built |
 
 ## License
 

@@ -1,5 +1,58 @@
 # app (`ttw-app`)
 
-Local web app over the whole toolkit: one page per tool, jobs, reports.
+One local web app over the whole toolkit. It runs on your machine, binds to
+localhost only, and is a thin layer over each tool's Python API: every button does
+exactly what the matching CLI command does, against the same `data/ttw.db`.
 
-Scaffold only; see the tool brief. Filled in by the build.
+## Install and run
+
+From the repo root:
+
+```bash
+uv sync --all-packages
+uv run ttw-app
+```
+
+That starts the server on http://127.0.0.1:8765/ and opens a browser tab. Options:
+`--port`, `--host` (keep it local), `--no-browser`, `--reload` (development).
+
+## Pages
+
+| Page | What it does |
+| --- | --- |
+| Dashboard | Counts across tools, recent jobs, latest reports. |
+| Archiver | Track URLs, capture, run due captures, upload a browser-saved copy, submit to Wayback, view diffs, write reports. |
+| Bluesky | Watchlist sets (terms and accounts), pull, engagement snapshot, thread capture, digest, stored posts with engagement. |
+| Official sources | Sources with enable/disable and verification state, alert rules, run, new items, alert hits, failures, pair check for language editions, digest. |
+| Reddit | Credentials status, search (live or fixtures), thread fetch, tracked threads with score history, comment trees, anonymised or named reports, digest. |
+| Propagation | Cases, provider status, search for pickups, capture, import refused pickups, build the mutation ledger, timeline and report. |
+| Jobs | Long commands run one at a time in a background worker; each job has a log. |
+| Reports | Every Markdown report the tools wrote, rendered; raw view for pasting. |
+| Settings | Data directory, database, evidence file counts, which research credentials are present, installed tools. |
+
+## How jobs work
+
+Anything that touches the network (capture, pull, run, search) is queued as a job
+and executed by a single worker thread, so the shared SQLite database and the
+per-host rate limiters behave exactly as they do from the command line. The Jobs
+page refreshes itself while something is running. Queued jobs do not survive a
+restart; they are marked abandoned so nothing looks like it is still running.
+
+Actions that only read the database (writing a report or digest, viewing a diff)
+run inline and redirect to the result.
+
+## Evidence and privacy
+
+The app adds nothing to the evidence chain that the CLIs do not: uploads go through
+the same import path (the temporary upload file is deleted after the raw capture
+is written), and all timestamps are UTC. No credentials are stored or displayed;
+the Settings page only shows whether a variable is set.
+
+## Tests
+
+```bash
+uv run pytest tools/app
+```
+
+Tests run the app against a temporary data directory with FastAPI's test client.
+No test touches the network.

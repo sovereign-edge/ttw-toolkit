@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Bluesky, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Bluesky monitor</h2>
+<p class="sub">Keyword sets and accounts on the public AppView. Read only; no publication credentials.</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Watchlist</h3>
+{% for name, wl in watchlist.items() %}
+<p><strong>{{ name }}</strong></p>
+<table>
+{% for t in wl.terms %}<tr><td class="muted">term</td><td class="mono">{{ t.query }}</td><td><form method="post" action="/bsky/terms/{{ t.id }}/remove" class="inline"><button class="quiet small">remove</button></form></td></tr>{% endfor %}
+{% for a in wl.accounts %}<tr><td class="muted">account</td><td>@{{ a.handle }} <span class="muted mono">{{ a.did }}</span></td><td><form method="post" action="/bsky/accounts/{{ a.id }}/remove" class="inline"><button class="quiet small">remove</button></form></td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">Empty. Add a term or an account.</p>{% endfor %}
+<form method="post" action="/bsky/terms/add" class="row" style="margin-top:12px">
+  <div><label>Search query</label><input type="text" name="query" placeholder='"AI" "Chinese ship"' required></div>
+  <div><label>Set</label><input type="text" name="set_name" list="sets" placeholder="ship-story" required></div>
+  <div><button class="quiet">Add term</button></div>
+</form>
+<form method="post" action="/bsky/accounts/add" class="row" style="margin-top:8px">
+  <div><label>Account handle</label><input type="text" name="handle" placeholder="bellingcat.com" required></div>
+  <div><label>Set</label><input type="text" name="set_name" list="sets" placeholder="ship-story" required></div>
+  <div><button class="quiet">Add account</button></div>
+</form>
+<datalist id="sets">{% for s in sets %}<option value="{{ s }}">{% endfor %}</datalist>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Actions</h3>
+<form method="post" action="/bsky/pull" class="row">
+  <div><label>Set (blank = all)</label><select name="set_name"><option value="">all sets</option>{% for s in sets %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Since</label><input type="text" name="since" value="24h" style="min-width:80px"></div>
+  <div><button>Pull posts</button></div>
+</form>
+<form method="post" action="/bsky/snapshot" class="row" style="margin-top:8px"><div><button class="quiet">Snapshot engagement (last 7 days)</button></div></form>
+<form method="post" action="/bsky/thread" class="row" style="margin-top:8px">
+  <div><label>Thread (at:// URI or bsky.app URL)</label><input type="text" name="uri" class="wide" required></div>
+  <div><button class="quiet">Capture thread</button></div>
+</form>
+<form method="post" action="/bsky/digest" class="row" style="margin-top:8px">
+  <div><label>Digest set</label><select name="set_name"><option value="">all sets</option>{% for s in sets %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Since</label><input type="text" name="since" value="24h" style="min-width:80px"></div>
+  <div><button class="quiet">Write digest</button></div>
+</form>
+</div>
+</div>
+
+<h3>Stored posts</h3>
+<form method="get" action="/bsky" class="row">
+  <div><label>Set</label><select name="set_name"><option value="">all</option>{% for s in sets %}<option value="{{ s }}" {{ 'selected' if s == set_name else '' }}>{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Since</label><input type="text" name="since" value="{{ since }}" style="min-width:80px"></div>
+  <div><button class="quiet small">Filter</button></div>
+</form>
+{% if posts %}
+<table>
+<tr><th>Created (UTC)</th><th>Author</th><th>Text</th><th class="num">Likes</th><th class="num">Reposts</th><th class="num">Replies</th><th class="num">Quotes</th><th>Terms</th></tr>
+{% for p in posts %}
+<tr>
+<td class="mono">{{ p.created_at }}</td>
+<td>@{{ p.author_handle }}</td>
+<td class="wrap">{{ p.text }} <a href="{{ p.link if 'link' in p.keys() else 'https://bsky.app/profile/' ~ p.author_handle ~ '/post/' ~ p.uri.rsplit('/', 1)[-1] }}" target="_blank" rel="noopener">open</a></td>
+<td class="num">{{ p.likes or 0 }}</td><td class="num">{{ p.reposts or 0 }}</td><td class="num">{{ p.replies or 0 }}</td><td class="num">{{ p.quotes or 0 }}</td>
+<td class="muted">{{ p.terms if 'terms' in p.keys() else '' }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No stored posts in this window.</p>{% endif %}
+{% endblock %}
