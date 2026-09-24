@@ -7,7 +7,7 @@ import os
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -289,6 +289,147 @@ class BskyMonitor:
             "SELECT * FROM bsky_watch_accounts WHERE set_name = ? ORDER BY id", (set_name,)
         ).fetchall()
 
+    # posts ------------------------------------------------------------------------------
+
+    def _store_post(self, view: dict, capture_id: int | None, snapshot_at: str) -> bool:
+        """Insert a post if unseen and add an engagement row. Returns True when new."""
+        f = xrpc.flatten_post(view)
+        existing = self.conn.execute(
+            "SELECT 1 FROM bsky_posts WHERE uri = ?", (f["uri"],)
+        ).fetchone()
+        if existing is None:
+            self.conn.execute(
+                """INSERT INTO bsky_posts(uri, cid, author_did, author_handle, created_at,
+                       indexed_at, text, lang, reply_root, reply_parent, embed_json,
+                       first_seen_at, raw_json)
+                   VALUES (:uri, :cid, :author_did, :author_handle, :created_at, :indexed_at,
+                           :text, :lang, :reply_root, :reply_parent, :embed_json,
+                           :first_seen_at, :raw_json)""",
+                {**f, "first_seen_at": snapshot_at},
+            )
+        e = xrpc.engagement_of(view)
+        self.conn.execute(
+            """INSERT OR IGNORE INTO bsky_engagement(uri, snapshot_at, likes, reposts, replies,
+                   quotes, capture_id) VALUES (?,?,?,?,?,?,?)""",
+            (
+                f["uri"],
+                snapshot_at,
+                e["likes"],
+                e["reposts"],
+                e["replies"],
+                e["quotes"],
+                capture_id,
+            ),
+        )
+        return existing is None
+
+    def _match(self, uri: str, term_id: int) -> bool:
+        cur = self.conn.execute(
+            "INSERT OR IGNORE INTO bsky_matches(post_uri, term_id) VALUES (?, ?)", (uri, term_id)
+        )
+        return cur.rowcount == 1
+
+    def _in_window(self, view: dict, since: str) -> bool:
+        created = xrpc.flatten_post(view)["created_at"]
+        return created is not None and created >= since
+
+    def _paged(
+        self, method: str, params: dict, key: str, note: str, summary: PullSummary, since: str
+    ) -> list[tuple[dict, int]]:
+        """Follow cursors, returning (item, capture_id) pairs. Stops on error or MAX_PAGES."""
+        items: list[tuple[dict, int]] = []
+        cursor = None
+        for page in range(1, MAX_PAGES + 1):
+            call = self.call(method, {**params, "cursor": cursor}, note=f"{note} page {page}")
+            summary.requests += len(call.results)
+            if call.data is None:
+                summary.errors.append(call.error or f"{method}: no data")
+                break
+            page_items = call.data.get(key) or []
+            items.extend((item, call.capture_id) for item in page_items)
+            cursor = call.data.get("cursor")
+            if not cursor or not page_items:
+                break
+            if not self._in_window(_view_of(page_items[-1]), since):
+                break
+        return items
+
+    def pull(self, set_name: str | None = None, since_seconds: int = 86400) -> PullSummary:
+        """Fetch posts for every term and account in the set(s) and store them.
+
+        Search uses the AppView's since parameter and the results are filtered by
+        created_at again, because clients may set any createdAt they like. Author
+        feeds are walked newest first until a post older than the window appears.
+        Reposts in an author feed are skipped: they are other people's posts.
+        """
+        summary = PullSummary()
+        now = self.now()
+        snapshot_at = iso_z(now)
+        since = iso_z(now - timedelta(seconds=since_seconds))
+        seen_new: set[str] = set()
+        seen_old: set[str] = set()
+
+        for term in self._terms(set_name):
+            params = {"q": term["query"], "sort": "latest", "since": since, "limit": SEARCH_PAGE}
+            items = self._paged(
+                xrpc.SEARCH_POSTS, params, "posts", f"searchPosts {term['query']}", summary, since
+            )
+            for view, capture_id in items:
+                if not self._in_window(view, since):
+                    continue
+                if self._store_post(view, capture_id, snapshot_at):
+                    seen_new.add(view["uri"])
+                else:
+                    seen_old.add(view["uri"])
+                if self._match(view["uri"], term["id"]):
+                    summary.matches += 1
+            self.conn.commit()
+
+        terms = self._terms(set_name)
+        for account in self._accounts(set_name):
+            actor = account["did"]
+            if not actor:
+                did, err = self.resolve_handle(account["handle"])
+                summary.requests += 1
+                if did:
+                    self.conn.execute(
+                        "UPDATE bsky_watch_accounts SET did = ? WHERE id = ?", (did, account["id"])
+                    )
+                    actor = did
+                else:
+                    summary.errors.append(f"{account['handle']}: {err}")
+                    continue
+            params = {"actor": actor, "limit": FEED_PAGE, "filter": "posts_with_replies"}
+            items = self._paged(
+                xrpc.AUTHOR_FEED,
+                params,
+                "feed",
+                f"getAuthorFeed {account['handle']}",
+                summary,
+                since,
+            )
+            for item, capture_id in items:
+                if item.get("reason"):
+                    continue
+                view = item["post"]
+                if not self._in_window(view, since):
+                    continue
+                if self._store_post(view, capture_id, snapshot_at):
+                    seen_new.add(view["uri"])
+                else:
+                    seen_old.add(view["uri"])
+                for term in terms:
+                    if xrpc.matches_query(view["record"].get("text", ""), term["query"]):
+                        if self._match(view["uri"], term["id"]):
+                            summary.matches += 1
+            if items:
+                summary.accounts_pulled += 1
+            self.conn.commit()
+
+        summary.new_posts = len(seen_new)
+        summary.updated_posts = len(seen_old - seen_new)
+        return summary
+
 
 def _xrpc_error(result: FetchResult) -> str:
     try:
@@ -313,3 +454,7 @@ def _login_with_atproto(pds: str, handle: str, password: str) -> str:
     client = Client(base_url=pds.removesuffix("/xrpc/").removesuffix("/xrpc"))
     client.login(handle, password, fetch_bsky_profile=False)
     return Session.decode(client.export_session_string()).access_jwt
+
+
+def _view_of(item: dict) -> dict:
+    return item["post"] if "post" in item else item
