@@ -242,3 +242,45 @@ def test_record_result_archives_without_refetch(arch, routes):
     tracked = arch.resolve(STORY)
     assert tracked["label"] == "from-watch" and tracked["interval_seconds"] is None
     assert len(arch.captures_for(tracked["id"])) == 1
+
+
+def test_wayback_save_uses_spn2_when_keys_are_set(arch, monkeypatch):
+    from ttw_archiver import wayback as wb
+
+    from .conftest import FIXTURES
+
+    monkeypatch.setenv("WAYBACK_ACCESS_KEY", "k")
+    monkeypatch.setenv("WAYBACK_SECRET_KEY", "s")
+    tracked, outcome, _ = arch.add(STORY)
+    calls = []
+    base_client = arch.fetcher.client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, str(request.url)))
+        if request.method == "POST" and str(request.url) == wb.SPN2_URL:
+            return httpx.Response(200, content=(FIXTURES / "spn2_submit.json").read_bytes())
+        if str(request.url).startswith(wb.SPN2_STATUS_URL):
+            return httpx.Response(200, content=(FIXTURES / "spn2_status_success.json").read_bytes())
+        return base_client.send(request)
+
+    arch.fetcher.client = httpx.Client(transport=httpx.MockTransport(handler))
+    arch._sleep = lambda s: None
+    snap, result = arch.wayback_save(tracked)
+    assert snap.archived_at == "2026-09-24T12:05:00Z"
+    attempts = arch.attempts_for(tracked["id"])
+    assert (
+        len(attempts) == 1
+        and attempts[0]["ok"]
+        and attempts[0]["detail"] == "spn2: job spn2-a1b2c3d4 success"
+    )
+    assert calls[0] == ("POST", wb.SPN2_URL)
+    saved = [r for r in arch.snapshots_for(tracked["id"]) if r["kind"] == "saved"]
+    assert saved[0]["capture_id"] == outcome.capture_id
+
+
+def test_wayback_anonymous_attempt_detail_names_method(arch, monkeypatch):
+    monkeypatch.delenv("WAYBACK_ACCESS_KEY", raising=False)
+    monkeypatch.delenv("WAYBACK_SECRET_KEY", raising=False)
+    tracked, _, _ = arch.add(STORY)
+    arch.wayback_save(tracked)
+    assert arch.attempts_for(tracked["id"])[0]["detail"] == "anonymous: saved"

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -47,12 +49,14 @@ class Archiver:
         fetcher: Fetcher | None = None,
         data_dir: Path | None = None,
         now: datetime | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.data_dir = data_dir or paths.data_dir()
         self.conn = conn or store.connect(self.data_dir / "ttw.db")
         store.migrate(self.conn, [MIGRATIONS])
         self._fetcher = fetcher
         self._now = now
+        self._sleep = sleep  # SPN2 job polling waits go through this (tests pass a no-op)
 
     @property
     def fetcher(self) -> Fetcher:
@@ -449,12 +453,12 @@ class Archiver:
             "ORDER BY capture_id DESC LIMIT 1",
             (tracked["id"],),
         ).fetchone()
-        snap, result = wb.save_page_now(self.fetcher, tracked["url"])
-        detail = None if snap else (result.error or result.reason or "no archive URL in response")
+        outcome = wb.save_page_now(self.fetcher, tracked["url"], sleep=self._sleep)
+        snap, result = outcome.snapshot, outcome.result
         self.conn.execute(
             """INSERT INTO wayback_attempts(tracked_id, attempted_at, status, ok, detail)
                VALUES (?,?,?,?,?)""",
-            (tracked["id"], result.captured_at, result.status, snap is not None, detail),
+            (tracked["id"], result.captured_at, result.status, snap is not None, outcome.detail),
         )
         self.conn.commit()
         if snap is not None:

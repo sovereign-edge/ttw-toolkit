@@ -1,0 +1,1 @@
+{"job_id": "spn2-a1b2c3d4", "status": "error", "status_ext": "error:too-many-daily-captures", "message": "This URL has been already captured 10 times today. Please try again tomorrow. Please email us at \"info@archive.org\" if you would like to discuss this more.", "exception": "TooManyDailyCaptures"}

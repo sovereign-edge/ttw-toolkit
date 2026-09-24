@@ -94,12 +94,44 @@ records the returned archive URL and timestamp in `wayback_snapshots`, linked to
 latest capture. Both are API calls, so robots.txt is not consulted for archive.org;
 the rate limiter still applies.
 
-Every submission, successful or not, is logged in `wayback_attempts` and failed ones
-appear in the report, so a failed archive never looks like an absence of attempts.
-The anonymous Save Page Now endpoint is rate limited per IP and answers 429 (quota
-spent) or 500 (overloaded) fairly often; the tool does not retry those, since retrying
-burns quota. Run `wayback` again later. The authenticated SPN2 API with a research
-account's keys is a phase 2 option if this becomes a problem.
+Every submission, successful or not, is logged in `wayback_attempts` with the method
+used (`spn2` or `anonymous`) at the start of its detail, and failed ones appear in the
+report, so a failed archive never looks like an absence of attempts.
+
+#### Anonymous Save Page Now
+
+Without credentials, `wayback` issues a plain GET to `web.archive.org/save/<url>`.
+That endpoint is rate limited per IP and answers 429 (quota spent) or 500
+(overloaded) fairly often, and a shared VPN exit spends the quota quickly (the
+recorded run of 2026-09-24 failed six times this way). The tool does not retry those,
+since retrying burns quota. Run `wayback` again later, or use SPN2.
+
+#### Authenticated Save Page Now (SPN2)
+
+With a research account's S3-style keys the tool uses the SPN2 API instead. Obtain
+the keys at <https://archive.org/account/s3.php> while logged in to the research
+account (never a publication account), then put them in `.env` or the environment:
+
+```
+WAYBACK_ACCESS_KEY=...
+WAYBACK_SECRET_KEY=...
+```
+
+`wayback` then POSTs `url=<url>&capture_all=1` to `https://web.archive.org/save`
+with `Authorization: LOW <access>:<secret>`, receives a `job_id`, and polls
+`https://web.archive.org/save/status/<job_id>` with a growing wait (5 s, 7.5 s, ...
+capped at 30 s, at most 20 polls, on top of the per-host rate limiter) until the
+job reports `success` (archive timestamp and original URL) or `error` (the message
+is stored in the attempt detail). A job still pending after 20 polls is recorded as
+such; re-run `wayback` later, the Internet Archive keeps working on it. Requests
+to archive.org are API calls, so robots.txt is not consulted for them. The keys are
+only ever sent to `web.archive.org`.
+
+#### archive.today
+
+archive.today (archive.ph) is deliberately not supported. It has no API, its submit
+form sits behind bot challenges, and its terms discourage automation; submit there by
+hand if a second archive is wanted and import the result with `import --captured-at`.
 
 To bring an existing Wayback snapshot into the evidence chain, download it with the
 `id_` flag (original bytes, no Wayback toolbar) and import it backdated:
