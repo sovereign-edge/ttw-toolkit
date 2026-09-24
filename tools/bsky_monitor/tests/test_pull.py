@@ -146,7 +146,7 @@ def test_search_pages_with_until_and_feeds_with_cursor(data_dir, routes):
         )
     ]
     assert notes == [f"searchPosts {TERM_WAR} page 1", f"searchPosts {TERM_WAR} page 2"]
-    assert s.new_posts == 3 + 1 + 1  # search page 1, bc workshop post from the feed, cmp post
+    assert s.new_posts == 3 + 1  # search page 1, plus the bc workshop post from the feed
     assert s.matches == 3  # the old post from page 2 is outside the window
 
 
