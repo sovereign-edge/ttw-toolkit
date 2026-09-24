@@ -12,6 +12,7 @@ members = [
     "ttw-app",
     "ttw-archiver",
     "ttw-bsky-monitor",
+    "ttw-citation-tracer",
     "ttw-core",
     "ttw-evidence",
     "ttw-mcp",
@@ -2478,6 +2479,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "ttw-archiver" },
     { name = "ttw-bsky-monitor" },
+    { name = "ttw-citation-tracer" },
     { name = "ttw-core" },
     { name = "ttw-evidence" },
     { name = "ttw-official-watch" },
@@ -2496,6 +2498,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "ttw-archiver", editable = "tools/archiver" },
     { name = "ttw-bsky-monitor", editable = "tools/bsky_monitor" },
+    { name = "ttw-citation-tracer", editable = "tools/citation_tracer" },
     { name = "ttw-core", editable = "." },
     { name = "ttw-evidence", editable = "tools/evidence" },
     { name = "ttw-official-watch", editable = "tools/official_watch" },
@@ -2535,6 +2538,29 @@ requires-dist = [
     { name = "atproto", specifier = ">=0.0.55" },
     { name = "click", specifier = ">=8.1" },
     { name = "ttw-core", editable = "." },
+]
+
+[[package]]
+name = "ttw-citation-tracer"
+version = "0.1.0"
+source = { editable = "tools/citation_tracer" }
+dependencies = [
+    { name = "click" },
+    { name = "lxml" },
+    { name = "ttw-archiver" },
+    { name = "ttw-core" },
+    { name = "ttw-propagation-tracer" },
+    { name = "ttw-story" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "lxml", specifier = ">=5.0" },
+    { name = "ttw-archiver", editable = "tools/archiver" },
+    { name = "ttw-core", editable = "." },
+    { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },
+    { name = "ttw-story", editable = "tools/story" },
 ]
 
 [[package]]
@@ -2614,6 +2640,7 @@ dependencies = [
     { name = "mcp" },
     { name = "ttw-archiver" },
     { name = "ttw-bsky-monitor" },
+    { name = "ttw-citation-tracer" },
     { name = "ttw-core" },
     { name = "ttw-evidence" },
     { name = "ttw-official-watch" },
@@ -2627,6 +2654,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=1.2" },
     { name = "ttw-archiver", editable = "tools/archiver" },
     { name = "ttw-bsky-monitor", editable = "tools/bsky_monitor" },
+    { name = "ttw-citation-tracer", editable = "tools/citation_tracer" },
     { name = "ttw-core", editable = "." },
     { name = "ttw-evidence", editable = "tools/evidence" },
     { name = "ttw-official-watch", editable = "tools/official_watch" },

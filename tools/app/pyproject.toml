@@ -20,6 +20,7 @@ dependencies = [
     "ttw-propagation-tracer",
     "ttw-evidence",
     "ttw-story",
+    "ttw-citation-tracer",
 ]
 
 [project.scripts]
@@ -41,3 +42,4 @@ ttw-reddit-collector = { workspace = true }
 ttw-propagation-tracer = { workspace = true }
 ttw-evidence = { workspace = true }
 ttw-story = { workspace = true }
+ttw-citation-tracer = { workspace = true }
