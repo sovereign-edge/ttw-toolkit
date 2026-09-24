@@ -812,7 +812,7 @@ class Tracer:
             counts={
                 "pickups": len(rows),
                 "wire copies": sum(1 for r in rows if r["is_wire"] == "yes"),
-                "not relevant": sum(1 for r in rows if r["relevant"] == "no"),
+                "not relevant": sum(1 for r in rows if r["relevant"] == "no" and not r["dup_of"]),
                 "duplicates": sum(1 for r in rows if r["dup_of"]),
             },
             run_at=self.now(),
@@ -905,7 +905,8 @@ class Tracer:
             "representative."
         )
         body.append("")
-        not_relevant = [p for p in pickups if p["relevant"] == 0]
+        # duplicates are listed with their group below, whatever their own relevance
+        not_relevant = [p for p in pickups if p["relevant"] == 0 and p["dup_of"] is None]
         body += ["### Not relevant", ""]
         if not_relevant:
             body.append(
