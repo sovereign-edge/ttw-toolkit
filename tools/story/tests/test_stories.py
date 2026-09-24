@@ -80,8 +80,9 @@ def test_auto_link_by_url_and_term(stories):
     assert ("reddit_post", "1nkq7xa") in linked
     # the pickup by URL and term
     assert ("trace_pickup", "1") in linked
-    # archiver captures are promoted to their tracked URL; the API capture is skipped
-    assert ("tracked_url", "1") in linked and ("tracked_url", "2") in linked
+    # archiver captures are promoted to their tracked URL; the API capture is skipped, and
+    # so is the gizmodo tracked URL because its capture is the evidence behind pickup 1
+    assert ("tracked_url", "1") in linked and ("tracked_url", "2") not in linked
     assert not any(kind == "capture" for kind, _ in linked)
     # the watch item was already linked and its capture (3) is covered by it
     assert ("watch_item", "2") not in linked and s.already == 1
@@ -96,6 +97,12 @@ def test_auto_link_by_url_and_term(stories):
     assert by_ref[POST_A]["source"] == "auto" and by_ref[POST_A]["note"].startswith("auto: term")
     again = stories.auto_link("ai-ship", urls=[CNN], terms=["almost started a war"])
     assert again.linked == [] and again.already > 0
+    # with the case linked, its pickups are covered and no longer linked one by one
+    stories.unlink("ai-ship", "trace_pickup", "1")
+    stories.link("ai-ship", "trace_case", "ai-ship")
+    third = stories.auto_link("ai-ship", urls=[GIZMODO])
+    assert third.linked == [] and third.skipped >= 1
+    assert ("trace_pickup", "1") not in {(x["kind"], x["ref"]) for x in stories.links("ai-ship")}
     with pytest.raises(LookupError):
         stories.auto_link("missing", terms=["xyz"])
 

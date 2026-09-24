@@ -309,6 +309,7 @@ class Stories:
         # (link kind, ref) -> {matched: [labels], title}
         found: dict[tuple[str, str], dict] = {}
         capture_tools: dict[str, str] = {}
+        promoted: dict[str, set[str]] = {}  # tracked_url ref -> capture ids it came from
         for label, fts in queries:
             for r in self.search._match(fts, limit=5000):
                 if r["kind"] not in AUTO_KINDS:
@@ -324,6 +325,7 @@ class Stories:
                 if link_kind == "capture":
                     tracked = self._tracked_for_capture(ref)
                     if tracked is not None:
+                        promoted.setdefault(tracked, set()).add(ref)
                         link_kind, ref = "tracked_url", tracked
                     else:
                         capture_tools[ref] = r["tool"]
@@ -332,16 +334,26 @@ class Stories:
                     entry["matched"].append(label)
 
         existing = {(link["kind"], link["ref"]) for link in self.links(slug)}
-        covered = self._covered_captures(existing | set(found))
-        ordered = sorted(found, key=lambda k: (k[0] == "capture", k[0], k[1]))
+        # captures already represented by linked items, pickups and cases (found ones
+        # included); found tracked URLs are excluded so they do not cover themselves
+        covered = self._covered_captures(existing | {k for k in found if k[0] != "tracked_url"})
+        covered_pickups = self._covered_pickups(existing)
+        ordered = sorted(found, key=lambda k: (k[0] in ("capture", "tracked_url"), k[0], k[1]))
         for kind, ref in ordered:
-            if kind == "capture" and (
-                capture_tools.get(ref) in AUTO_SKIP_CAPTURE_TOOLS or ref in covered
-            ):
-                summary.skipped += 1
-                continue
             if (kind, ref) in existing:
                 summary.already += 1
+                continue
+            redundant = (
+                kind == "capture"
+                and (capture_tools.get(ref) in AUTO_SKIP_CAPTURE_TOOLS or ref in covered)
+                or kind == "tracked_url"
+                and ref in promoted
+                and self._tracked_captures(ref) <= covered
+                or kind == "trace_pickup"
+                and ref in covered_pickups
+            )
+            if redundant:
+                summary.skipped += 1
                 continue
             matched = found[(kind, ref)]["matched"]
             try:
@@ -365,6 +377,27 @@ class Stories:
             "SELECT tracked_id FROM archiver_captures WHERE capture_id = ?", (int(capture_id),)
         ).fetchone()
         return str(r["tracked_id"]) if r is not None else None
+
+    def _tracked_captures(self, tracked_id: str) -> set[str]:
+        rows = self.conn.execute(
+            "SELECT capture_id FROM archiver_captures WHERE tracked_id = ?", (int(tracked_id),)
+        ).fetchall()
+        return {str(r["capture_id"]) for r in rows}
+
+    def _covered_pickups(self, links: set[tuple[str, str]]) -> set[str]:
+        """Pickup ids already represented by a linked tracer case."""
+        cases = [ref for kind, ref in links if kind == "trace_case"]
+        if not cases or not self._has_table("trace_pickups"):
+            return set()
+        out: set[str] = set()
+        for c in cases:
+            rows = self.conn.execute(
+                "SELECT id FROM trace_pickups WHERE case_id = "
+                "(SELECT id FROM trace_cases WHERE slug = ?)",
+                (c,),
+            ).fetchall()
+            out.update(str(r["id"]) for r in rows)
+        return out
 
     def _covered_captures(self, links: set[tuple[str, str]]) -> set[str]:
         """Capture ids already represented by a linked tracked URL, item, pickup or case."""
