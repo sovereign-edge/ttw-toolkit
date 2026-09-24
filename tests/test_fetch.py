@@ -1,7 +1,15 @@
+from pathlib import Path
+
 import httpx
 
-from tests.conftest import FakeSleep, fixture_bytes, html_response, make_fetcher
 from ttw_core.fetch import RateLimiter
+from ttw_core.testing import FakeSleep, html_response, make_fetcher
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def fixture_bytes(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
 
 
 def test_rate_limiter_waits_per_host():

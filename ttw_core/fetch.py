@@ -17,13 +17,14 @@ import time
 import urllib.robotparser
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import httpx
 
 from ttw_core import USER_AGENT
 from ttw_core.store import sha256_hex
-from ttw_core.timeutil import now_iso
+from ttw_core.timeutil import iso_z, utcnow
 
 DEFAULT_INTERVAL = 2.0
 DEFAULT_TIMEOUT = 30.0
@@ -105,8 +106,10 @@ class Fetcher:
         retries: int = 2,
         backoff: float = 3.0,
         sleep: Callable[[float], None] = time.sleep,
+        now: Callable[[], datetime] = utcnow,
     ) -> None:
         self.user_agent = user_agent
+        self._now = now
         self.client = client or httpx.Client(
             follow_redirects=True,
             timeout=timeout,
@@ -155,7 +158,7 @@ class Fetcher:
     def get(
         self, url: str, *, check_robots: bool = True, headers: dict | None = None
     ) -> FetchResult:
-        captured_at = now_iso()
+        captured_at = iso_z(self._now())
         if check_robots and not self.robots_allows(url):
             return FetchResult(
                 requested_url=url,
@@ -173,7 +176,7 @@ class Fetcher:
         last_error: str | None = None
         while True:
             self.limiter.wait(host)
-            captured_at = now_iso()
+            captured_at = iso_z(self._now())
             try:
                 resp = self.client.get(url, headers=headers or {})
             except httpx.HTTPError as exc:

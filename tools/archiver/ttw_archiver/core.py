@@ -1,0 +1,512 @@
+"""Archiver Python API. The CLI and other tools (official-watch) call this, never a subprocess."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from ttw_archiver import TOOL
+from ttw_archiver import wayback as wb
+from ttw_archiver.textdiff import CHANGE_THRESHOLD, compare
+from ttw_core import extract, paths, report, store
+from ttw_core.fetch import Fetcher, FetchResult, default_fetcher
+from ttw_core.timeutil import is_due, iso_z, now_iso, parse_interval, utcnow
+
+MIGRATIONS = Path(__file__).parent / "migrations"
+
+MANUAL_IMPORT_HINT = (
+    "Manual capture: open the page in a browser, save it as HTML (complete page), then run\n"
+    "  ttw-archive import <saved.html> --url {url}"
+)
+
+
+@dataclass
+class CaptureOutcome:
+    tracked_id: int
+    url: str
+    capture_id: int
+    kind: str  # fetch | refusal | error | manual_import
+    status: int | None
+    sha256: str
+    note: str | None
+    diff_id: int | None = None
+    changed: bool | None = None
+    instruction: str | None = None
+
+    @property
+    def blocked(self) -> bool:
+        return self.kind == "refusal"
+
+
+class Archiver:
+    def __init__(
+        self,
+        conn: sqlite3.Connection | None = None,
+        fetcher: Fetcher | None = None,
+        data_dir: Path | None = None,
+        now: datetime | None = None,
+    ) -> None:
+        self.data_dir = data_dir or paths.data_dir()
+        self.conn = conn or store.connect(self.data_dir / "ttw.db")
+        store.migrate(self.conn, [MIGRATIONS])
+        self._fetcher = fetcher
+        self._now = now
+
+    @property
+    def fetcher(self) -> Fetcher:
+        if self._fetcher is None:
+            self._fetcher = default_fetcher()
+        return self._fetcher
+
+    def now(self) -> datetime:
+        return self._now or utcnow()
+
+    # tracked urls ---------------------------------------------------------------
+
+    def resolve(self, ref: str | int) -> sqlite3.Row | None:
+        """Find a tracked URL by numeric id or exact URL."""
+        if isinstance(ref, int) or str(ref).isdigit():
+            return self.conn.execute(
+                "SELECT * FROM tracked_urls WHERE id = ?", (int(ref),)
+            ).fetchone()
+        return self.conn.execute("SELECT * FROM tracked_urls WHERE url = ?", (str(ref),)).fetchone()
+
+    def require(self, ref: str | int) -> sqlite3.Row:
+        row = self.resolve(ref)
+        if row is None:
+            raise LookupError(f"not tracked: {ref}. Use 'ttw-archive add <url>' first.")
+        return row
+
+    def track(
+        self, url: str, label: str | None = None, every: str | int | None = None
+    ) -> sqlite3.Row:
+        """Insert or update a tracked URL. Idempotent on URL."""
+        interval = parse_interval(every) if isinstance(every, str) else every
+        existing = self.resolve(url)
+        if existing is None:
+            self.conn.execute(
+                "INSERT INTO tracked_urls(url, label, interval_seconds, created_at) "
+                "VALUES (?,?,?,?)",
+                (url, label, interval, iso_z(self.now())),
+            )
+        else:
+            if label is not None:
+                self.conn.execute(
+                    "UPDATE tracked_urls SET label = ? WHERE id = ?", (label, existing["id"])
+                )
+            if interval is not None:
+                self.conn.execute(
+                    "UPDATE tracked_urls SET interval_seconds = ? WHERE id = ?",
+                    (interval, existing["id"]),
+                )
+        self.conn.commit()
+        return self.resolve(url)
+
+    def add(
+        self, url: str, label: str | None = None, every: str | None = None
+    ) -> tuple[sqlite3.Row, CaptureOutcome, wb.Snapshot | None]:
+        """Register (idempotent), capture now, record the earliest existing Wayback snapshot."""
+        tracked = self.track(url, label, every)
+        outcome = self.capture(tracked)
+        earliest = self.wayback_earliest(tracked)
+        return tracked, outcome, earliest
+
+    def list_tracked(self, changed_only: bool = False) -> list[sqlite3.Row]:
+        sql = """
+            SELECT t.*,
+                   (SELECT COUNT(*) FROM archiver_captures ac
+                     WHERE ac.tracked_id = t.id) AS n_captures,
+                   (SELECT COUNT(*) FROM text_diffs d
+                     WHERE d.tracked_id = t.id AND d.changed = 1) AS n_changed,
+                   (SELECT c.status FROM archiver_captures ac
+                     JOIN captures c ON c.id = ac.capture_id
+                     WHERE ac.tracked_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_status,
+                   (SELECT ac.kind FROM archiver_captures ac
+                     WHERE ac.tracked_id = t.id ORDER BY ac.capture_id DESC LIMIT 1) AS last_kind
+            FROM tracked_urls t ORDER BY t.id
+        """
+        rows = self.conn.execute(sql).fetchall()
+        if changed_only:
+            rows = [r for r in rows if r["n_changed"]]
+        return rows
+
+    def due(self, now: datetime | None = None) -> list[sqlite3.Row]:
+        now = now or self.now()
+        return [
+            r
+            for r in self.conn.execute("SELECT * FROM tracked_urls ORDER BY id")
+            if is_due(r["last_capture_at"], r["interval_seconds"], now)
+        ]
+
+    def run(self, now: datetime | None = None) -> list[CaptureOutcome]:
+        return [self.capture(t) for t in self.due(now)]
+
+    # captures ---------------------------------------------------------------------
+
+    def captures_for(self, tracked_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """SELECT c.*, ac.kind FROM captures c JOIN archiver_captures ac ON ac.capture_id = c.id
+               WHERE ac.tracked_id = ? ORDER BY c.id""",
+            (tracked_id,),
+        ).fetchall()
+
+    def _previous_text_capture(
+        self, tracked_id: int, before_capture_id: int | None = None
+    ) -> sqlite3.Row | None:
+        sql = """SELECT c.* FROM captures c JOIN archiver_captures ac ON ac.capture_id = c.id
+                 WHERE ac.tracked_id = ? AND c.text_path IS NOT NULL"""
+        args: list[object] = [tracked_id]
+        if before_capture_id is not None:
+            sql += " AND c.id < ?"
+            args.append(before_capture_id)
+        sql += " ORDER BY c.id DESC LIMIT 1"
+        return self.conn.execute(sql, args).fetchone()
+
+    def _store(
+        self,
+        tracked: sqlite3.Row,
+        *,
+        body: bytes,
+        sha256: str,
+        captured_at: str,
+        requested_url: str,
+        final_url: str,
+        status: int | None,
+        headers_json: str | None,
+        ext: str,
+        content_type: str | None,
+        kind: str,
+        note: str | None,
+        extract_text: bool,
+    ) -> CaptureOutcome:
+        raw_abs = store.raw_path_for(TOOL, sha256, ext, captured_at, self.data_dir)
+        store.write_raw(raw_abs, body)
+        raw_rel = str(raw_abs.relative_to(self.data_dir))
+        text_rel = None
+        lang = None
+        text = None
+        if extract_text and body:
+            ex = extract.extract(body, url=final_url, content_type=content_type)
+            text, lang = ex.text, ex.lang
+            text_abs = store.text_path_for(raw_abs)
+            store.write_text(text_abs, text)
+            text_rel = str(text_abs.relative_to(self.data_dir))
+        capture_id = store.insert_capture(
+            self.conn,
+            store.CaptureRow(
+                tool=TOOL,
+                requested_url=requested_url,
+                final_url=final_url,
+                status=status,
+                captured_at=captured_at,
+                sha256=sha256,
+                raw_path=raw_rel,
+                text_path=text_rel,
+                lang=lang,
+                headers_json=headers_json,
+                note=note,
+            ),
+        )
+        self.conn.execute(
+            "INSERT INTO archiver_captures(capture_id, tracked_id, kind) VALUES (?,?,?)",
+            (capture_id, tracked["id"], kind),
+        )
+        self.conn.execute(
+            "UPDATE tracked_urls SET last_capture_at = ? WHERE id = ?", (captured_at, tracked["id"])
+        )
+        self.conn.commit()
+        outcome = CaptureOutcome(
+            tracked_id=tracked["id"],
+            url=tracked["url"],
+            capture_id=capture_id,
+            kind=kind,
+            status=status,
+            sha256=sha256,
+            note=note,
+        )
+        if text is not None:
+            prev = self._previous_text_capture(tracked["id"], capture_id)
+            if prev is not None:
+                d = self.diff(tracked, prev["id"], capture_id)
+                outcome.diff_id, outcome.changed = d["id"], bool(d["changed"])
+        return outcome
+
+    def capture(self, ref: sqlite3.Row | str | int) -> CaptureOutcome:
+        tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        url = tracked["url"]
+        result: FetchResult = self.fetcher.get(url)
+        if result.refused or result.blocked:
+            kind, note = "refusal", f"refused: {result.reason}"
+            instruction = MANUAL_IMPORT_HINT.format(url=url)
+            extract_text = False
+        elif result.ok:
+            kind, note, instruction, extract_text = "fetch", None, None, True
+        else:
+            kind = "error"
+            note = f"error: {result.error or result.reason or ('HTTP ' + str(result.status))}"
+            instruction = None
+            extract_text = False
+        outcome = self._store(
+            tracked,
+            body=result.body,
+            sha256=result.sha256,
+            captured_at=result.captured_at,
+            requested_url=result.requested_url,
+            final_url=result.final_url,
+            status=result.status,
+            headers_json=store.headers_to_json(result.headers) if result.headers else None,
+            ext=store.ext_for(result.content_type, result.final_url),
+            content_type=result.content_type,
+            kind=kind,
+            note=note,
+            extract_text=extract_text,
+        )
+        outcome.instruction = instruction
+        return outcome
+
+    def import_file(
+        self,
+        path: Path | str,
+        url: str,
+        captured_at: str | None = None,
+        label: str | None = None,
+    ) -> CaptureOutcome:
+        """Enter a browser-saved copy into the evidence chain with note manual_import."""
+        path = Path(path)
+        body = path.read_bytes()
+        sha256 = store.sha256_hex(body)
+        tracked = self.track(url, label=label)
+        dup = self.conn.execute(
+            """SELECT c.id FROM captures c JOIN archiver_captures ac ON ac.capture_id = c.id
+               WHERE ac.tracked_id = ? AND c.sha256 = ? AND ac.kind = 'manual_import'""",
+            (tracked["id"], sha256),
+        ).fetchone()
+        if dup is not None:
+            return CaptureOutcome(
+                tracked_id=tracked["id"],
+                url=url,
+                capture_id=dup["id"],
+                kind="manual_import",
+                status=None,
+                sha256=sha256,
+                note=f"already imported as capture {dup['id']} (same sha256); nothing stored",
+            )
+        ext = path.suffix.lstrip(".").lower() or "html"
+        content_type = "text/html" if ext in ("html", "htm", "mhtml") else None
+        return self._store(
+            tracked,
+            body=body,
+            sha256=sha256,
+            captured_at=captured_at or now_iso(),
+            requested_url=url,
+            final_url=url,
+            status=None,
+            headers_json=None,
+            ext=ext,
+            content_type=content_type,
+            kind="manual_import",
+            note=f"manual_import: {path.name}",
+            extract_text=True,
+        )
+
+    # diffs --------------------------------------------------------------------------
+
+    def _read_text(self, capture: sqlite3.Row) -> str:
+        if not capture["text_path"]:
+            return ""
+        return (self.data_dir / capture["text_path"]).read_text(encoding="utf-8")
+
+    def diff(
+        self,
+        ref: sqlite3.Row | str | int,
+        from_id: int | None = None,
+        to_id: int | None = None,
+        threshold: int = CHANGE_THRESHOLD,
+    ) -> sqlite3.Row:
+        """Compare two captures' extracted text. Default: previous text capture vs latest.
+
+        Idempotent: an existing text_diffs row for the pair is returned as is.
+        """
+        tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        if to_id is None:
+            latest = self._previous_text_capture(tracked["id"])
+            if latest is None:
+                raise LookupError("no capture with extracted text yet")
+            to_id = latest["id"]
+        if from_id is None:
+            prev = self._previous_text_capture(tracked["id"], to_id)
+            if prev is None:
+                raise LookupError("only one capture with text; nothing to compare against")
+            from_id = prev["id"]
+        existing = self.conn.execute(
+            "SELECT * FROM text_diffs WHERE from_capture = ? AND to_capture = ?", (from_id, to_id)
+        ).fetchone()
+        if existing is not None:
+            return existing
+        a = store.get_capture(self.conn, from_id)
+        b = store.get_capture(self.conn, to_id)
+        if a is None or b is None:
+            raise LookupError(f"capture not found: {from_id if a is None else to_id}")
+        result = compare(
+            self._read_text(a),
+            self._read_text(b),
+            from_label=f"capture {from_id} ({a['captured_at']})",
+            to_label=f"capture {to_id} ({b['captured_at']})",
+            threshold=threshold,
+        )
+        cur = self.conn.execute(
+            """INSERT INTO text_diffs(tracked_id, from_capture, to_capture, changed, added_chars,
+                                      removed_chars, unified_diff, created_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (
+                tracked["id"],
+                from_id,
+                to_id,
+                result.changed,
+                result.added_chars,
+                result.removed_chars,
+                result.unified_diff,
+                iso_z(self.now()),
+            ),
+        )
+        self.conn.commit()
+        return self.conn.execute(
+            "SELECT * FROM text_diffs WHERE id = ?", (cur.lastrowid,)
+        ).fetchone()
+
+    def diffs_for(self, tracked_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM text_diffs WHERE tracked_id = ? ORDER BY to_capture, from_capture",
+            (tracked_id,),
+        ).fetchall()
+
+    # wayback ------------------------------------------------------------------------
+
+    def _record_snapshot(
+        self, tracked_id: int, snap: wb.Snapshot, kind: str, capture_id: int | None = None
+    ) -> None:
+        self.conn.execute(
+            """INSERT OR IGNORE INTO wayback_snapshots
+               (tracked_id, capture_id, archive_url, archived_at, kind, created_at)
+               VALUES (?,?,?,?,?,?)""",
+            (tracked_id, capture_id, snap.archive_url, snap.archived_at, kind, iso_z(self.now())),
+        )
+        self.conn.commit()
+
+    def wayback_earliest(self, ref: sqlite3.Row | str | int) -> wb.Snapshot | None:
+        tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        snap, _ = wb.earliest_snapshot(self.fetcher, tracked["url"])
+        if snap is not None:
+            self._record_snapshot(tracked["id"], snap, "earliest")
+        return snap
+
+    def wayback_save(self, ref: sqlite3.Row | str | int) -> tuple[wb.Snapshot | None, FetchResult]:
+        """Submit the URL to Save Page Now and link the snapshot to the latest capture."""
+        tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        latest = self.conn.execute(
+            "SELECT capture_id FROM archiver_captures WHERE tracked_id = ? "
+            "ORDER BY capture_id DESC LIMIT 1",
+            (tracked["id"],),
+        ).fetchone()
+        snap, result = wb.save_page_now(self.fetcher, tracked["url"])
+        if snap is not None:
+            self._record_snapshot(
+                tracked["id"], snap, "saved", latest["capture_id"] if latest else None
+            )
+        return snap, result
+
+    def snapshots_for(self, tracked_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM wayback_snapshots WHERE tracked_id = ? ORDER BY archived_at, id",
+            (tracked_id,),
+        ).fetchall()
+
+    # report ---------------------------------------------------------------------------
+
+    def report_markdown(self, ref: sqlite3.Row | str | int) -> tuple[str, dict, dict]:
+        tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        caps = self.captures_for(tracked["id"])
+        diffs = self.diffs_for(tracked["id"])
+        snaps = self.snapshots_for(tracked["id"])
+        changed_by_to = {d["to_capture"]: bool(d["changed"]) for d in diffs}
+
+        rows = []
+        for c in caps:
+            if c["id"] in changed_by_to:
+                changed = "yes" if changed_by_to[c["id"]] else "no"
+            elif c["text_path"]:
+                changed = "first"
+            else:
+                changed = "n/a"
+            rows.append(
+                [
+                    c["id"],
+                    c["captured_at"],
+                    c["status"] if c["status"] is not None else "-",
+                    c["sha256"][:12],
+                    c["kind"],
+                    changed,
+                    c["note"] or "",
+                ]
+            )
+        body = [
+            "## Captures",
+            "",
+            report.table(
+                ["id", "captured (UTC)", "status", "sha256", "kind", "changed", "note"], rows
+            ),
+            "",
+        ]
+
+        body += ["## Text diffs", ""]
+        if not diffs:
+            body.append("No diffs yet (fewer than two captures with extracted text).")
+            body.append("")
+        for d in diffs:
+            flag = "CHANGED" if d["changed"] else "no material change"
+            body.append(
+                f"### Capture {d['from_capture']} to {d['to_capture']}: {flag} "
+                f"(+{d['added_chars']} / -{d['removed_chars']} chars)"
+            )
+            body.append("")
+            body.append(report.code_block(d["unified_diff"] or "(identical text)", "diff"))
+            body.append("")
+
+        body += ["## Wayback snapshots", ""]
+        if not snaps:
+            body.append("None recorded.")
+        for s in snaps:
+            when = s["archived_at"] or "unknown time"
+            body.append(f"- {s['kind']}: {when}, <{s['archive_url']}>")
+        body.append("")
+
+        params = {
+            "url": tracked["url"],
+            "label": tracked["label"],
+            "interval": tracked["interval_seconds"] and f"{tracked['interval_seconds']}s",
+            "tracked since": tracked["created_at"],
+        }
+        counts = {
+            "captures": len(caps),
+            "diffs": len(diffs),
+            "material changes": sum(1 for d in diffs if d["changed"]),
+            "wayback snapshots": len(snaps),
+        }
+        return "\n".join(body), params, counts
+
+    def write_report(self, ref: sqlite3.Row | str | int) -> Path:
+        tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        body, params, counts = self.report_markdown(tracked)
+        slug = tracked["label"] or tracked["url"].split("//", 1)[-1]
+        return report.write_report(
+            TOOL,
+            slug,
+            f"Archive timeline: {tracked['label'] or tracked['url']}",
+            body,
+            params=params,
+            counts=counts,
+            run_at=self.now(),
+            data_dir=self.data_dir,
+        )

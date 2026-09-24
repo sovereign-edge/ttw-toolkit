@@ -2,11 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import httpx
 import pytest
 
 from ttw_core import store
-from ttw_core.fetch import Fetcher, RateLimiter
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -34,38 +32,3 @@ def conn(data_dir):
     store.migrate(c)
     yield c
     c.close()
-
-
-class FakeSleep:
-    def __init__(self):
-        self.calls: list[float] = []
-
-    def __call__(self, seconds: float) -> None:
-        self.calls.append(seconds)
-
-
-def make_fetcher(
-    routes: dict[str, httpx.Response | Exception], sleep: FakeSleep | None = None
-) -> Fetcher:
-    """Build a Fetcher whose transport answers from a URL -> Response map. No network."""
-    sleep = sleep or FakeSleep()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        key = str(request.url)
-        if key in routes:
-            r = routes[key]
-            if isinstance(r, Exception):
-                raise r
-            return r
-        return httpx.Response(404, content=b"not found")
-
-    client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
-    limiter = RateLimiter(sleep=sleep, clock=lambda: 0.0)
-    return Fetcher(client=client, limiter=limiter, sleep=sleep, retries=1, backoff=0.1)
-
-
-def html_response(
-    body: bytes, status: int = 200, url: str | None = None, **headers
-) -> httpx.Response:
-    h = {"content-type": "text/html; charset=utf-8", **headers}
-    return httpx.Response(status, content=body, headers=h)
