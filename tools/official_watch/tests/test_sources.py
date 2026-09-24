@@ -28,7 +28,7 @@ def test_shipped_sources_are_valid():
     assert mfa["mfa-zh"].pair_key == mfa["mfa-en"].pair_key == "mfa"
     assert mfa["mfa-zh"].interval_seconds == 1800
     text = S.SHIPPED.read_text(encoding="utf-8")
-    assert "—" not in text
+    assert "\u2014" not in text
 
 
 def test_add_and_disable_write_operator_copy_only(watch, data_dir):

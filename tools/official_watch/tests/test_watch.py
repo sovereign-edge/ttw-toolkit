@@ -285,7 +285,7 @@ def test_digest_renders_all_sections(watch, routes, data_dir):
         and "2026-09-24T06:00:00Z" in text
         and "(local)" in text
     )
-    assert "—" not in text
+    assert "\u2014" not in text
     # an empty window is explicit, never blank
     watch._now = NOW + timedelta(days=3)
     body, _, counts = watch.digest_markdown(3600)
