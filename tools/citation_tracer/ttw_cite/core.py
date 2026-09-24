@@ -601,6 +601,11 @@ class CitationTracer:
         if not any(i.text for i in infos):
             summary.errors.append("no origin has captured text yet; add or import an origin first")
         ran_at = iso_z(self.now())
+        loaded = {p.name for p in self.providers}
+        for name in wanted:
+            if name in PROVIDER_NAMES and name not in loaded:
+                summary.errors.append(f"{name}: skipped (provider not loaded)")
+                summary.per_provider[name] = 0
         for p in self.providers:
             if p.name not in wanted:
                 continue
@@ -867,36 +872,7 @@ class CitationTracer:
                 (int(wire), rel_shared, relevant, title, k["id"]),
             )
 
-        # Pass 2: retellings attach to the most similar confirmed page.
-        confirmed = {kid for kid, es in edges.items() if es}
-        pool = [(t, origin_sigs[t.id]) for t in origin_targets] + [
-            (t, sigs[t.id]) for t in cand_targets if t.id in confirmed
-        ]
-        for k in cands:
-            if edges[k["id"]]:
-                continue
-            row = self.conn.execute(
-                "SELECT relevant, relevance_shared FROM cite_candidates WHERE id = ?", (k["id"],)
-            ).fetchone()
-            r = find_retell(texts[k["id"]], sigs[k["id"]], pool)
-            if row["relevant"] and r.target is not None:
-                edges[k["id"]].append(
-                    Edge(r.target.kind, r.target.id, KIND_RETELL, r.detail, CONFIDENCE[KIND_RETELL])
-                )
-            else:
-                why = (
-                    f"keyword coincidence: {row['relevance_shared'] or 0} shared origin entities "
-                    f"(gate needs {min_relevance}); no link, headline or attribution; {r.detail}"
-                    if not row["relevant"]
-                    else f"relevant but no link, headline or attribution and {r.detail}"
-                )
-                self.conn.execute(
-                    "UPDATE cite_candidates SET status = ?, exclude_reason = ? WHERE id = ?",
-                    (STATUS_EXCLUDED, why, k["id"]),
-                )
-                summary.excluded += 1
-
-        # Pass 3: duplicate groups; copies inherit the representative's edges.
+        # Pass 2: duplicate groups; copies inherit the representative's edges.
         items = [(k["id"], k["first_seen_utc"], sigs[k["id"]]) for k in cands]
         groups = group_duplicates(items, dup_threshold)
         for n, g in enumerate(groups, start=1):
@@ -928,6 +904,35 @@ class CitationTracer:
                         (STATUS_CAPTURED, m),
                     )
         summary.duplicate_groups = len(groups)
+
+        # Pass 3: retellings attach to the most similar confirmed page.
+        confirmed = {kid for kid, es in edges.items() if es}
+        pool = [(t, origin_sigs[t.id]) for t in origin_targets] + [
+            (t, sigs[t.id]) for t in cand_targets if t.id in confirmed
+        ]
+        for k in cands:
+            if edges[k["id"]]:
+                continue
+            row = self.conn.execute(
+                "SELECT relevant, relevance_shared FROM cite_candidates WHERE id = ?", (k["id"],)
+            ).fetchone()
+            r = find_retell(texts[k["id"]], sigs[k["id"]], pool)
+            if row["relevant"] and r.target is not None:
+                edges[k["id"]].append(
+                    Edge(r.target.kind, r.target.id, KIND_RETELL, r.detail, CONFIDENCE[KIND_RETELL])
+                )
+            else:
+                gate = "passes" if row["relevant"] else "below"
+                why = (
+                    f"keyword coincidence: {row['relevance_shared'] or 0} shared origin entities "
+                    f"({gate} the gate of {min_relevance}); no link, headline or attribution; "
+                    f"{r.detail}"
+                )
+                self.conn.execute(
+                    "UPDATE cite_candidates SET status = ?, exclude_reason = ? WHERE id = ?",
+                    (STATUS_EXCLUDED, why, k["id"]),
+                )
+                summary.excluded += 1
 
         # Store edges, then generations.
         for kid, es in edges.items():

@@ -120,6 +120,7 @@ def test_outlet_aliases():
     assert aliases_for("https://edition.cnn.com/x")[0] == "CNN"
     assert outlet_name("https://www.gizmodo.com/x") == "Gizmodo"
     assert aliases_for("https://pickup-a.test/x") == ["pickup-a"]
+    assert outlet_name("https://pickup-a.test/x") == "pickup-a.test"
     assert aliases_for("https://ab.test/x") == []  # too short to be a safe attribution match
     assert outlet_name("https://ab.test/x") == "ab.test"
     assert aliases_for("https://ab.test/x", extra=["AB Daily", " "]) == ["AB Daily"]

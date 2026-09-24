@@ -74,10 +74,13 @@ MIN_GENERIC_LABEL = 4
 
 def outlet_name(url: str) -> str:
     """Display name for an outlet: the first alias for a known domain, else the domain."""
-    names = aliases_for(url)
-    if names:
-        return names[0]
-    return registered_domain(url)
+    dom = registered_domain(url)
+    host = url.split("://", 1)[-1].split("/", 1)[0].lower()
+    host = host[4:] if host.startswith("www.") else host
+    for key in (host, dom):
+        if ALIASES.get(key):
+            return ALIASES[key][0]
+    return dom
 
 
 def aliases_for(url: str, extra: list[str] | None = None) -> list[str]:
