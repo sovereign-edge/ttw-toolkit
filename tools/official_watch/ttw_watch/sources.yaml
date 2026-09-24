@@ -1,0 +1,120 @@
+# Shipped default source list for ttw-watch. Never edited at runtime: 'sources add' and
+# 'sources disable' write data/official-watch/sources.yaml, which overrides this file
+# when present. 'verified' here is only a hint; the database (watch_sources.verified)
+# is flipped by the first successful run and is what 'sources list' shows.
+#
+# type: rss | html-index | sitemap. selector (html-index only): CSS, or XPath when it
+# starts with '/'. Each matched element is an anchor or contains one; a date printed
+# inside the element, or in the item URL, becomes the published date.
+sources:
+  - name: mfa-zh
+    url: https://www.fmprc.gov.cn/fyrbt_673021/jzhsl_673025/
+    type: html-index
+    lang: zh
+    pair_key: mfa
+    selector: ul.list1 li a
+    every: 30m
+    enabled: true
+    verified: false
+    notes: PRC MFA spokesperson pressers, Chinese index. Verified 2026-09-24.
+
+  - name: mfa-en
+    url: https://www.fmprc.gov.cn/eng/xw/fyrbt/
+    type: html-index
+    lang: en
+    pair_key: mfa
+    selector: div.list_box div a
+    every: 30m
+    enabled: true
+    verified: false
+    notes: PRC MFA spokesperson pressers, English index. Verified 2026-09-24.
+
+  - name: mfa-top
+    url: https://www.fmprc.gov.cn/zyxw/
+    type: html-index
+    lang: zh
+    selector: ul.list1 li a
+    every: 30m
+    enabled: true
+    verified: false
+    notes: PRC MFA top news (Chinese). Verified 2026-09-24.
+
+  - name: mnd-zh
+    url: http://www.mod.gov.cn/gfbw/xwfyr/
+    type: html-index
+    lang: zh
+    selector: ul.rich-news-list li:not(.more)
+    every: 30m
+    enabled: true
+    verified: false
+    notes: >-
+      PRC MND spokesperson index (regular pressers, statements, monthly briefings).
+      Plain http on purpose: the https certificate for www.mod.gov.cn fails hostname
+      validation (2026-09-24). Located and verified 2026-09-24.
+
+  - name: whitehouse-briefings
+    url: https://www.whitehouse.gov/briefings-statements/feed/
+    type: rss
+    lang: en
+    every: 30m
+    enabled: true
+    verified: false
+    notes: White House briefings and statements (RSS of the index). Verified 2026-09-24.
+
+  - name: whitehouse-factsheets
+    url: https://www.whitehouse.gov/fact-sheets/feed/
+    type: rss
+    lang: en
+    every: 30m
+    enabled: true
+    verified: false
+    notes: White House fact sheets (RSS of the index). Verified 2026-09-24.
+
+  - name: pentagon-transcripts
+    url: https://www.war.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=13&Site=945&max=10
+    type: rss
+    lang: en
+    every: 30m
+    enabled: true
+    verified: false
+    notes: >-
+      Pentagon transcripts feed. defense.gov now redirects to war.gov and the HTML
+      index at defense.gov/News/Transcripts/ answers 403 (Akamai) to automated fetch
+      from a European exit; the RSS on war.gov answers normally. Verified 2026-09-24.
+
+  - name: state-briefings
+    url: https://www.state.gov/department-press-briefings/
+    type: html-index
+    lang: en
+    selector: li.collection-result a.collection-result__link
+    every: 30m
+    enabled: true
+    verified: false
+    notes: >-
+      State Department press briefings index. state.gov serves HTTP 403 for
+      robots.txt itself (an Akamai "Technical Difficulties" page) from a European
+      exit, which the fetcher reads as disallow-all; the source is kept so each run
+      records the refusal. Selector unverified for that reason.
+
+  - name: xinhua-en-china
+    url: https://english.news.cn/china/index.htm
+    type: html-index
+    lang: en
+    selector: div.list-cont div.item
+    every: 30m
+    enabled: true
+    verified: false
+    notes: >-
+      Xinhua English China news. The published RSS feeds under
+      xinhuanet.com/english/rss/ have not updated since 2017 (chinarss.xml) and
+      2018 (worldrss.xml), so the HTML list is polled instead. Verified 2026-09-24.
+
+  - name: prc-embassy-us-en
+    url: http://us.china-embassy.gov.cn/eng/sgdt/
+    type: html-index
+    lang: en
+    selector: ul.list1 li a
+    every: 1h
+    enabled: true
+    verified: false
+    notes: PRC Embassy in the United States, embassy news (English). Same CMS as fmprc.

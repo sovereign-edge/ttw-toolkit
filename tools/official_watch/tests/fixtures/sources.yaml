@@ -1,0 +1,41 @@
+sources:
+  - name: mfa-zh
+    url: https://zh.test/fyrbt/jzhsl/
+    type: html-index
+    lang: zh
+    pair_key: mfa
+    selector: ul.list1 li a
+    every: 30m
+    enabled: true
+    verified: false
+  - name: mfa-en
+    url: https://en.test/eng/xw/fyrbt/
+    type: html-index
+    lang: en
+    pair_key: mfa
+    selector: div.list_box div a
+    every: 30m
+    enabled: true
+    verified: false
+  - name: wh-briefings
+    url: https://wh.test/briefings-statements/feed/
+    type: rss
+    lang: en
+    every: 1h
+    enabled: true
+    verified: false
+  - name: missing-index
+    url: https://gone.test/briefings/
+    type: html-index
+    lang: en
+    selector: li a
+    every: 30m
+    enabled: true
+    verified: false
+  - name: disabled-source
+    url: https://off.test/index/
+    type: rss
+    lang: en
+    every: 30m
+    enabled: false
+    verified: false
