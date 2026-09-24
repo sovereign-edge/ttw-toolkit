@@ -1,0 +1,39 @@
+[project]
+name = "ttw-app"
+version = "0.1.0"
+description = "Local web app over the whole toolkit: one page per tool, jobs, reports."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "ttw-core",
+    "click>=8.1",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "markdown-it-py>=3.0",
+    "ttw-archiver",
+    "ttw-bsky-monitor",
+    "ttw-official-watch",
+    "ttw-reddit-collector",
+    "ttw-propagation-tracer",
+]
+
+[project.scripts]
+ttw-app = "ttw_app.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ttw_app"]
+
+[tool.uv.sources]
+ttw-core = { workspace = true }
+ttw-archiver = { workspace = true }
+ttw-bsky-monitor = { workspace = true }
+ttw-official-watch = { workspace = true }
+ttw-reddit-collector = { workspace = true }
+ttw-propagation-tracer = { workspace = true }

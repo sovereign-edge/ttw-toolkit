@@ -230,3 +230,15 @@ def test_cli_smoke(arch, data_dir, monkeypatch):
     assert r.exit_code != 0  # label is not a valid ref; ids and URLs are
     r = CliRunner().invoke(cli.main, ["report", "1"])
     assert r.exit_code == 0 and "wrote" in r.output
+
+
+def test_record_result_archives_without_refetch(arch, routes):
+    hits = []
+    routes[STORY] = lambda req: (hits.append(1), html_response(fx("article_v1.html")))[1]
+    result = arch.fetcher.get(STORY)
+    assert len(hits) == 1
+    o = arch.record_result(STORY, result, label="from-watch")
+    assert o.kind == "fetch" and o.status == 200 and len(hits) == 1
+    tracked = arch.resolve(STORY)
+    assert tracked["label"] == "from-watch" and tracked["interval_seconds"] is None
+    assert len(arch.captures_for(tracked["id"])) == 1

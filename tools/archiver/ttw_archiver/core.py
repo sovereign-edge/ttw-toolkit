@@ -272,6 +272,39 @@ class Archiver:
         outcome.instruction = instruction
         return outcome
 
+    def record_result(
+        self, url: str, result: FetchResult, label: str | None = None
+    ) -> CaptureOutcome:
+        """Enter a FetchResult another tool already obtained into the archive chain.
+
+        Used by official-watch so that every new official item is archived without a
+        second request. The URL is tracked (without a schedule) if it is not already.
+        """
+        tracked = self.track(url, label=label)
+        if result.refused or result.blocked:
+            kind, note, extract_text = "refusal", f"refused: {result.reason}", False
+        elif result.ok:
+            kind, note, extract_text = "fetch", None, True
+        else:
+            kind = "error"
+            note = f"error: {result.error or result.reason or ('HTTP ' + str(result.status))}"
+            extract_text = False
+        return self._store(
+            tracked,
+            body=result.body,
+            sha256=result.sha256,
+            captured_at=result.captured_at,
+            requested_url=result.requested_url,
+            final_url=result.final_url,
+            status=result.status,
+            headers_json=store.headers_to_json(result.headers) if result.headers else None,
+            ext=store.ext_for(result.content_type, result.final_url),
+            content_type=result.content_type,
+            kind=kind,
+            note=note,
+            extract_text=extract_text,
+        )
+
     def import_file(
         self,
         path: Path | str,
