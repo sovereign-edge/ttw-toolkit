@@ -21,6 +21,8 @@ PICKUP_C = "https://pickup-c.test/2026-09/19/c_1310000001.htm"
 PICKUP_TW = "https://pickup-tw.test/news/aipl/202609190012.aspx"
 PICKUP_HK = "https://pickup-hk.test/article/3300001/ai-ship"
 BLOCKED = "https://blocked.test/story/ai-ship"
+PICKUP_D = "https://pickup-d.test/ai-hallucination-nearly-started-a-war"  # near-copy of A
+PICKUP_E = "https://pickup-e.test/evening-business-digest"  # irrelevant, shares two entities
 
 TERMS = ["Chinese ship nuclear", '"almost started a war"', "人工智能 中国船 核武器"]
 LANGS = ["en", "zh", "zh-TW"]
@@ -55,6 +57,8 @@ def routes() -> dict:
         PICKUP_C: html_response(fx("pickup_c.html")),
         PICKUP_TW: html_response(fx("pickup_c.html")),
         BLOCKED: html_response(b"<h1>Access Denied</h1>", status=403),
+        PICKUP_D: html_response(fx("pickup_d.html")),
+        PICKUP_E: html_response(fx("pickup_e.html")),
         # GDELT: English terms answer with the English fixture, the Chinese term with the
         # Chinese one, and Latin terms sent to Chinese sources return nothing.
         gdelt_url(TERMS[0], "english"): json_response(fx("gdelt_artlist.json")),
@@ -71,6 +75,8 @@ def routes() -> dict:
         "pickup-tw.test",
         "pickup-hk.test",
         "blocked.test",
+        "pickup-d.test",
+        "pickup-e.test",
     ):
         r[f"https://{host}/robots.txt"] = httpx.Response(200, content=ROBOTS_ALLOW)
     return r

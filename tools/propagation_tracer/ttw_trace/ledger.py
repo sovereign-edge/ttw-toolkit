@@ -22,6 +22,8 @@ KIND_OMISSION = "omission"
 KIND_ATTRIBUTION = "attribution_change"
 KIND_QUOTE = "quote_not_in_origin"
 KIND_MANUAL = "manual_comparison_required"
+KIND_NOT_RELEVANT = "not_relevant"
+KIND_DUPLICATE = "duplicate_of"
 
 # Labels that count as "something the pickup introduced" when unmatched in the origin.
 ADDITION_LABELS = {

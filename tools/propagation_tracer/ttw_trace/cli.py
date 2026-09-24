@@ -8,6 +8,8 @@ import click
 
 from ttw_trace import __version__
 from ttw_trace.core import OriginRefused, Tracer
+from ttw_trace.relevance import DEFAULT_MIN_RELEVANCE
+from ttw_trace.similarity import DEFAULT_THRESHOLD
 
 
 @click.group()
@@ -140,11 +142,46 @@ def import_cmd(tracer: Tracer, slug: str, url: str, file: Path) -> None:
     type=int,
     help="Entities a pickup sentence must share with an origin claim to count as covering it.",
 )
+@click.option(
+    "--min-relevance",
+    default=DEFAULT_MIN_RELEVANCE,
+    show_default=True,
+    type=int,
+    help="Origin entities (named entities, quotes, the origin outlet) a pickup must share "
+    "to be compared at all; below this it gets one not_relevant row.",
+)
+@click.option(
+    "--no-anchor",
+    is_flag=True,
+    default=False,
+    help="Do not require an anchor (an origin quote, the origin outlet's name or verbatim "
+    "5-word runs); gate on the shared-entity count alone.",
+)
+@click.option(
+    "--dup-threshold",
+    default=DEFAULT_THRESHOLD,
+    show_default=True,
+    type=float,
+    help="Estimated Jaccard similarity at or above which two pickups are duplicates.",
+)
 @click.pass_obj
-def ledger(tracer: Tracer, slug: str, min_shared: int) -> None:
-    """Build the mutation ledger for every captured pickup."""
+def ledger(
+    tracer: Tracer,
+    slug: str,
+    min_shared: int,
+    min_relevance: int,
+    no_anchor: bool,
+    dup_threshold: float,
+) -> None:
+    """Build the mutation ledger: group duplicates, gate relevance, compare."""
     try:
-        s = tracer.build_ledger(slug, min_shared_entities=min_shared)
+        s = tracer.build_ledger(
+            slug,
+            min_shared_entities=min_shared,
+            min_relevance=min_relevance,
+            require_anchor=not no_anchor,
+            dup_threshold=dup_threshold,
+        )
     except LookupError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(
@@ -153,8 +190,15 @@ def ledger(tracer: Tracer, slug: str, min_shared: int) -> None:
         f"quotes not in origin {s.quotes_not_in_origin}, "
         f"manual comparison required {s.manual_comparison_required}"
     )
+    click.echo(
+        f"excluded: {s.not_relevant} not relevant, {s.duplicates} duplicates in "
+        f"{s.duplicate_groups} groups ({s.representatives} representatives)"
+    )
     for norm, n in s.recurring_additions:
         click.echo(f"recurring addition: {norm} ({n} pickups)")
+    for g in tracer.duplicate_groups(slug):
+        members = ", ".join(str(m) for m in g.member_ids)
+        click.echo(f"duplicate group {g.group}: {g.label} (pickups {members})")
 
 
 @main.command()

@@ -22,7 +22,9 @@ from ttw_trace.heuristics import is_wire
 from ttw_trace.ledger import (
     KIND_ADDITION,
     KIND_ATTRIBUTION,
+    KIND_DUPLICATE,
     KIND_MANUAL,
+    KIND_NOT_RELEVANT,
     KIND_OMISSION,
     KIND_QUOTE,
     compare,
@@ -34,6 +36,14 @@ from ttw_trace.providers.gdelt import INTERVAL_SECONDS as GDELT_INTERVAL
 from ttw_trace.providers.gdelt import GdeltProvider
 from ttw_trace.providers.mediacloud import MediaCloudProvider
 from ttw_trace.providers.newsapi import NewsApiProvider
+from ttw_trace.relevance import DEFAULT_MIN_RELEVANCE, OriginProfile, assess
+from ttw_trace.similarity import (
+    DEFAULT_THRESHOLD,
+    DuplicateGroup,
+    group_duplicates,
+    minhash,
+    to_hex,
+)
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -49,6 +59,7 @@ PICKUP_IMPORT_HINT = (
 )
 
 LEDGER_KINDS = (KIND_ADDITION, KIND_OMISSION, KIND_ATTRIBUTION, KIND_QUOTE, KIND_MANUAL)
+EXCLUSION_KINDS = (KIND_NOT_RELEVANT, KIND_DUPLICATE)
 TIMELINE_COLUMNS = [
     "first_seen_utc",
     "hour_utc",
@@ -58,6 +69,9 @@ TIMELINE_COLUMNS = [
     "url",
     "is_wire",
     "captured",
+    "relevant",
+    "dup_group",
+    "dup_of",
 ]
 
 
@@ -96,6 +110,24 @@ class LedgerSummary:
     quotes_not_in_origin: int = 0
     manual_comparison_required: int = 0
     recurring_additions: list[tuple[str, int]] = field(default_factory=list)
+    not_relevant: int = 0
+    duplicate_groups: int = 0
+    duplicates: int = 0
+    representatives: int = 0
+
+
+@dataclass
+class GroupSummary:
+    """A duplicate group as the report shows it."""
+
+    group: int
+    representative_id: int
+    representative_outlet: str
+    member_ids: list[int]
+    outlets: list[str]
+    is_wire: bool
+    agency: str | None
+    label: str
 
 
 def _url_key(url: str) -> str:
@@ -490,9 +522,21 @@ class Tracer:
 
     # ledger ----------------------------------------------------------------------------
 
-    def build_ledger(self, slug: str, min_shared_entities: int = 2) -> LedgerSummary:
+    def build_ledger(
+        self,
+        slug: str,
+        min_shared_entities: int = 2,
+        min_relevance: int = DEFAULT_MIN_RELEVANCE,
+        require_anchor: bool = True,
+        dup_threshold: float = DEFAULT_THRESHOLD,
+    ) -> LedgerSummary:
         """Rebuild the mutation ledger for every captured pickup. Deterministic, so the
-        previous ledger for the case is replaced rather than appended to."""
+        previous ledger for the case is replaced rather than appended to.
+
+        Three passes: duplicate grouping (MinHash over the captured texts; only the
+        earliest member of a group is compared), the relevance gate (a pickup that
+        shares fewer than min_relevance origin entities, or carries no anchor when
+        require_anchor is set, gets one not_relevant row), then the comparisons."""
         case = self._require(slug)
         if case["origin_capture_id"] is None:
             raise LookupError("origin not captured yet; run 'ttw-trace new' (with --import)")
@@ -500,6 +544,7 @@ class Tracer:
         origin_text = self.origin_text(slug)
         origin_claims = [Claim.from_row(r) for r in self.claims(slug)]
         origin_sentences = analyse(origin_text, origin_lang)
+        profile = OriginProfile.build(origin_claims, origin_text, case["origin_url"])
         self.conn.execute(
             "DELETE FROM trace_ledger WHERE pickup_id IN "
             "(SELECT id FROM trace_pickups WHERE case_id = ?)",
@@ -507,11 +552,53 @@ class Tracer:
         )
         summary = LedgerSummary()
         created = iso_z(self.now())
-        for p in self.pickups(slug):
-            if not p["capture_text_path"]:
-                continue
-            summary.pickups_compared += 1
-            if needs_manual_comparison(origin_lang, p["lang"]):
+
+        # Pass 1: texts, signatures and duplicate groups.
+        texts: dict[int, str] = {}
+        pickups = [p for p in self.pickups(slug) if p["capture_text_path"]]
+        for p in pickups:
+            texts[p["id"]] = self._read_text(store.get_capture(self.conn, p["capture_id"]))
+        groups = self._group_duplicates(case["id"], pickups, texts, dup_threshold)
+        dup_of: dict[int, tuple[int, float, int]] = {}
+        for n, g in enumerate(groups, start=1):
+            for m in g.members:
+                if m != g.representative:
+                    dup_of[m] = (g.representative, g.similarity[m], n)
+        outlet_of = {p["id"]: p["outlet"] for p in pickups}
+        labels = {n: gs.label for n, gs in enumerate(self.duplicate_groups(slug), start=1)}
+        summary.duplicate_groups = len(groups)
+        summary.duplicates = len(dup_of)
+        summary.representatives = len(pickups) - len(dup_of)
+
+        for p in pickups:
+            text = texts[p["id"]]
+            cross = needs_manual_comparison(origin_lang, p["lang"])
+            sentences = analyse(text, p["lang"] or origin_lang)
+            # Pass 2: relevance, stored for every pickup with text; the gate applies
+            # within the origin language only (cross-language matching is phase 2).
+            rel = assess(profile, text, sentences, min_relevance, require_anchor)
+            self.conn.execute(
+                """UPDATE trace_pickups SET relevance_shared = ?, relevance_score = ?,
+                       relevant = ?, relevance_detail = ? WHERE id = ?""",
+                (rel.shared, rel.score, None if cross else int(rel.relevant), rel.detail, p["id"]),
+            )
+            if p["id"] in dup_of:
+                rep, sim, n = dup_of[p["id"]]
+                entries = [
+                    (
+                        KIND_DUPLICATE,
+                        None,
+                        None,
+                        f"duplicate of pickup {rep} ({outlet_of[rep]}), estimated Jaccard "
+                        f"{sim:.2f}; group {n}: {labels.get(n, '')}",
+                        None,
+                    )
+                ]
+            elif not cross and not rel.relevant:
+                entries = [(KIND_NOT_RELEVANT, None, None, rel.detail, None)]
+                summary.not_relevant += 1
+            elif cross:
+                summary.pickups_compared += 1
                 entries = [
                     (
                         KIND_MANUAL,
@@ -523,9 +610,8 @@ class Tracer:
                     )
                 ]
             else:
-                cap = store.get_capture(self.conn, p["capture_id"])
-                text = self._read_text(cap)
-                sentences = analyse(text, p["lang"] or origin_lang)
+                # Pass 3: the comparisons, for relevant representatives only.
+                summary.pickups_compared += 1
                 entries = [
                     (e.kind, e.origin_claim_id, e.pickup_sentence, e.detail, e.entity_norm)
                     for e in compare(
@@ -552,6 +638,98 @@ class Tracer:
         self.conn.commit()
         summary.recurring_additions = self.recurring_additions(slug)
         return summary
+
+    def _group_duplicates(
+        self,
+        case_id: int,
+        pickups: list[sqlite3.Row],
+        texts: dict[int, str],
+        threshold: float,
+    ) -> list[DuplicateGroup]:
+        """Compute MinHash signatures, group near-identical pickups and store
+        minhash, dup_group and dup_of on every pickup of the case."""
+        self.conn.execute(
+            "UPDATE trace_pickups SET dup_group = NULL, dup_of = NULL, minhash = NULL "
+            "WHERE case_id = ?",
+            (case_id,),
+        )
+        items = []
+        for p in pickups:
+            sig = minhash(texts[p["id"]])
+            self.conn.execute(
+                "UPDATE trace_pickups SET minhash = ? WHERE id = ?", (to_hex(sig), p["id"])
+            )
+            items.append((p["id"], p["first_seen_utc"], sig))
+        groups = group_duplicates(items, threshold)
+        for n, g in enumerate(groups, start=1):
+            for m in g.members:
+                self.conn.execute(
+                    "UPDATE trace_pickups SET dup_group = ?, dup_of = ? WHERE id = ?",
+                    (n, None if m == g.representative else g.representative, m),
+                )
+        self.conn.commit()
+        return groups
+
+    def duplicate_groups(self, slug: str) -> list[GroupSummary]:
+        """The duplicate groups of a case as stored by the last ledger build, with the
+        wire flag and a readable label ("Reuters copy carried by 4 outlets")."""
+        members: dict[int, list[sqlite3.Row]] = {}
+        for p in self.pickups(slug):
+            if p["dup_group"] is not None:
+                members.setdefault(p["dup_group"], []).append(p)
+        out: list[GroupSummary] = []
+        for n in sorted(members):
+            rows = members[n]
+            rep = next((p for p in rows if p["dup_of"] is None), rows[0])
+            outlets = sorted({p["outlet"] or "" for p in rows})
+            wire = any(p["is_wire"] for p in rows)
+            agency = self._wire_agency(rep) if wire else None
+            n_urls = len(rows)
+            if wire:
+                who = f"{agency or 'wire'} copy"
+            else:
+                who = "same text"
+            if len(outlets) > 1:
+                label = f"{who} carried by {len(outlets)} outlets"
+                if n_urls > len(outlets):
+                    label += f" ({n_urls} URLs)"
+            else:
+                label = f"{who} at {n_urls} URLs on {outlets[0] or 'unknown outlet'}"
+            out.append(
+                GroupSummary(
+                    group=n,
+                    representative_id=rep["id"],
+                    representative_outlet=rep["outlet"] or "",
+                    member_ids=[p["id"] for p in rows],
+                    outlets=outlets,
+                    is_wire=wire,
+                    agency=agency,
+                    label=label,
+                )
+            )
+        return out
+
+    def _wire_agency(self, p: sqlite3.Row) -> str | None:
+        text = ""
+        if p["capture_id"]:
+            text = self._read_text(store.get_capture(self.conn, p["capture_id"]))
+        _, reason = is_wire(text=text, title=p["title"], outlet=p["outlet"])
+        if not reason:
+            return None
+        agency = reason.split(": ", 1)[1]
+        return agency.capitalize() if agency.islower() else agency
+
+    def relevance(self, slug: str) -> list[sqlite3.Row]:
+        """Per-pickup relevance and grouping columns as stored by the last ledger build."""
+        case = self._require(slug)
+        return self.conn.execute(
+            """SELECT id, outlet, url, lang, country, first_seen_utc, is_wire, capture_id,
+                      relevance_shared, relevance_score, relevant, relevance_detail,
+                      dup_group, dup_of
+               FROM trace_pickups WHERE case_id = ?
+               ORDER BY first_seen_utc IS NULL, first_seen_utc, id""",
+            (case["id"],),
+        ).fetchall()
 
     def recurring_additions(self, slug: str, min_pickups: int = 2) -> list[tuple[str, int]]:
         case = self._require(slug)
@@ -602,6 +780,9 @@ class Tracer:
                     "url": p["url"],
                     "is_wire": "yes" if p["is_wire"] else "no",
                     "captured": self._captured_state(p),
+                    "relevant": _yes_no(p["relevant"]),
+                    "dup_group": "" if p["dup_group"] is None else str(p["dup_group"]),
+                    "dup_of": "" if p["dup_of"] is None else str(p["dup_of"]),
                 }
             )
         return rows
@@ -631,6 +812,8 @@ class Tracer:
             counts={
                 "pickups": len(rows),
                 "wire copies": sum(1 for r in rows if r["is_wire"] == "yes"),
+                "not relevant": sum(1 for r in rows if r["relevant"] == "no"),
+                "duplicates": sum(1 for r in rows if r["dup_of"]),
             },
             run_at=self.now(),
             data_dir=self.data_dir,
@@ -714,6 +897,54 @@ class Tracer:
 
         body += [self.timeline_markdown(slug), ""]
 
+        body += ["## Excluded from the ledger", ""]
+        body.append(
+            "Pickups below were captured but not compared with the origin: they share "
+            "too few origin entities or carry none of the origin's words, or they repeat "
+            "another pickup's text. Duplicate groups keep their earliest member as the "
+            "representative."
+        )
+        body.append("")
+        not_relevant = [p for p in pickups if p["relevant"] == 0]
+        body += ["### Not relevant", ""]
+        if not_relevant:
+            body.append(
+                report.table(
+                    ["pickup", "outlet", "shared", "top share", "detail"],
+                    [
+                        [
+                            p["id"],
+                            p["outlet"],
+                            p["relevance_shared"],
+                            _fmt_score(p["relevance_score"]),
+                            _clip(p["relevance_detail"], 400),
+                        ]
+                        for p in not_relevant
+                    ],
+                )
+            )
+        else:
+            body.append("None.")
+        body.append("")
+        groups = self.duplicate_groups(slug)
+        body += ["### Duplicate groups", ""]
+        if groups:
+            by_id = {p["id"]: p for p in pickups}
+            for g in groups:
+                body.append(f"- Group {g.group}: {g.label}")
+                for m in g.member_ids:
+                    p = by_id[m]
+                    role = "representative"
+                    if m != g.representative_id:
+                        role = f"duplicate of {g.representative_id}"
+                    body.append(
+                        f"  - pickup {m} {p['outlet']} ({role}, first seen "
+                        f"{p['first_seen_utc'] or 'unknown'}): <{p['url']}>"
+                    )
+        else:
+            body.append("None.")
+        body.append("")
+
         body += ["## Mutation ledger", "", DISCLAIMER, ""]
         recurring = self.recurring_additions(slug)
         body += ["### Recurring additions across pickups", ""]
@@ -740,11 +971,21 @@ class Tracer:
         body.append("")
 
         body += ["### Per-pickup counts", ""]
+        body.append(
+            "Relevant representatives only; excluded pickups are listed above. "
+            "Recurring additions count these pickups only."
+        )
+        body.append("")
         kinds = list(LEDGER_KINDS)
         rows = []
+        compared = {
+            pid
+            for pid, entries in by_pickup.items()
+            if any(e["kind"] not in EXCLUSION_KINDS for e in entries)
+        }
         for p in pickups:
             entries = by_pickup.get(p["id"], [])
-            if not entries:
+            if not entries or p["id"] not in compared:
                 continue
             c = Counter(e["kind"] for e in entries)
             rows.append([p["id"], p["outlet"], p["lang"], *[c.get(k, 0) for k in kinds]])
@@ -756,7 +997,7 @@ class Tracer:
 
         for p in pickups:
             entries = by_pickup.get(p["id"], [])
-            if not entries:
+            if not entries or p["id"] not in compared:
                 continue
             body.append(
                 f"### Pickup {p['id']}: {p['outlet']} "
@@ -816,6 +1057,9 @@ class Tracer:
             "errors": states.get("error", 0),
             "not yet captured": states.get("no", 0),
             "claims": len(claims),
+            "not relevant": len(not_relevant),
+            "duplicate groups": len(groups),
+            "duplicates": sum(len(g.member_ids) - 1 for g in groups),
             "ledger rows": len(ledger),
             "recurring additions": len(recurring),
         }
@@ -837,6 +1081,16 @@ class Tracer:
 
 def _status_label(status: int | None) -> str:
     return str(status) if status is not None else "manual import"
+
+
+def _yes_no(flag: int | None) -> str:
+    if flag is None:
+        return ""
+    return "yes" if flag else "no"
+
+
+def _fmt_score(score: float | None) -> str:
+    return "" if score is None else f"{score:.2f}"
 
 
 def _clip(text: str | None, limit: int = 240) -> str:
