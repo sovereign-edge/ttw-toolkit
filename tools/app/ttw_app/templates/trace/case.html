@@ -37,10 +37,23 @@
 
 <h3>Timeline ({{ pickups|length }} pickups)</h3>
 {% if timeline %}
-<table><tr><th>First seen (UTC)</th><th>Lang</th><th>Country</th><th>Outlet</th><th>URL</th><th>Wire</th><th>Captured</th></tr>
-{% for r in timeline %}<tr><td class="mono">{{ r.first_seen_utc }}</td><td>{{ r.lang }}</td><td>{{ r.country }}</td><td>{{ r.outlet }}</td><td class="wrap"><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.url }}</a></td><td>{{ 'yes' if r.is_wire else '' }}</td><td>{{ r.captured }}</td></tr>{% endfor %}
+<table><tr><th>First seen (UTC)</th><th>Lang</th><th>Country</th><th>Outlet</th><th>URL</th><th>Wire</th><th>Captured</th><th>Relevant</th><th>Group</th></tr>
+{% for r in timeline %}<tr><td class="mono">{{ r.first_seen_utc }}</td><td>{{ r.lang }}</td><td>{{ r.country }}</td><td>{{ r.outlet }}</td><td class="wrap"><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.url }}</a></td><td>{{ 'yes' if r.is_wire else '' }}</td><td>{{ r.captured }}</td>
+<td>{% if r.relevant == 1 or r.relevant == 'yes' or r.relevant == true %}<span class="tag ok">yes</span>{% elif r.relevant == 0 or r.relevant == 'no' or r.relevant == false %}<span class="tag warn">no</span>{% else %}<span class="muted">manual</span>{% endif %}</td>
+<td>{% if r.dup_group %}{{ r.dup_group }}{% if r.dup_of %} <span class="muted">(copy of #{{ r.dup_of }})</span>{% endif %}{% endif %}</td></tr>{% endfor %}
 </table>
+{% if groups %}
+<p class="muted" style="margin-top:8px">Duplicate groups: {% for g in groups %}<span class="tag">{{ g.label }}</span> {% endfor %}</p>
+{% endif %}
 {% else %}<p class="muted">No pickups yet. Run a search.</p>{% endif %}
+
+{% set excluded = relevance.values() | selectattr("relevant", "equalto", 0) | list %}
+{% if excluded %}
+<details style="margin-top:10px"><summary class="muted">Excluded as not relevant ({{ excluded|length }})</summary>
+<table><tr><th>Outlet</th><th>Shared entities</th><th>Why</th></tr>
+{% for r in excluded %}<tr><td>{{ r.outlet }}</td><td class="num">{{ r.relevance_shared }}</td><td class="wrap">{{ r.relevance_detail }}</td></tr>{% endfor %}
+</table></details>
+{% endif %}
 
 <h3>Ledger {% if kind_counts %}<span class="muted" style="font-size:13px">{% for k, n in kind_counts.items() %}{{ k }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</h3>
 {% if recurring %}
@@ -53,7 +66,7 @@
 <div class="card">
 <strong class="wrap">{{ p.outlet }} ({{ p.lang }}, {{ p.country }})</strong> <a class="muted" href="{{ p.url }}" target="_blank" rel="noopener">open</a>
 <table style="margin-top:6px"><tr><th>Kind</th><th>Pickup sentence</th><th>Detail</th></tr>
-{% for r in by_pickup[p.id][:row_cap] %}<tr><td><span class="tag {{ {'addition':'warn','omission':'','attribution_change':'bad','quote_not_in_origin':'bad','manual_comparison_required':''}.get(r.kind, '') }}">{{ r.kind }}</span></td><td class="wrap">{{ r.pickup_sentence or '' }}</td><td class="wrap">{{ r.detail or '' }}</td></tr>{% endfor %}
+{% for r in by_pickup[p.id][:row_cap] %}<tr><td><span class="tag {{ {'addition':'warn','omission':'','attribution_change':'bad','quote_not_in_origin':'bad','manual_comparison_required':'','not_relevant':'','duplicate_of':''}.get(r.kind, '') }}">{{ r.kind }}</span></td><td class="wrap">{{ r.pickup_sentence or '' }}</td><td class="wrap">{{ r.detail or '' }}</td></tr>{% endfor %}
 </table>
 {% if by_pickup[p.id]|length > row_cap %}<p class="muted">and {{ by_pickup[p.id]|length - row_cap }} more rows in the report.</p>{% endif %}
 </div>
