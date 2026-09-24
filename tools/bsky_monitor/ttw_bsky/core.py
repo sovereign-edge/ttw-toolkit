@@ -371,7 +371,8 @@ class BskyMonitor:
         page_by "cursor" uses the API cursor. page_by "until" re-issues the query with
         until set to the oldest createdAt of the previous page, because the AppView's
         edge refuses searchPosts requests that carry a cursor (see README); the overlap
-        at the boundary is removed by URI.
+        at the boundary is removed by URI. Either way the presence of a cursor in the
+        response is what says another page exists.
         """
         items: list[tuple[dict, int]] = []
         seen: set[str] = set()
@@ -391,17 +392,17 @@ class BskyMonitor:
             items.extend((item, call.capture_id) for item in page_items)
             if not self._in_window(_view_of(page_items[-1]), since):
                 break
+            cursor = call.data.get("cursor")
+            if not cursor:
+                break  # the AppView returns a cursor only when more results exist
             if page_by == "until":
                 oldest = min(
                     (_view_of(i).get("record") or {}).get("createdAt") or "" for i in page_items
                 )
-                if not oldest or len(page_items) < params.get("limit", 0):
+                if not oldest:
                     break
                 extra = {"until": oldest}
             else:
-                cursor = call.data.get("cursor")
-                if not cursor:
-                    break
                 extra = {"cursor": cursor}
         return items
 

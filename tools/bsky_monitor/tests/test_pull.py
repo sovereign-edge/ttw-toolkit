@@ -99,15 +99,15 @@ def test_pull_all_sets_and_unknown_set(watched):
 
 
 def test_search_pages_with_until_and_feeds_with_cursor(data_dir, routes):
-    # search: a full page (limit lowered to 3 for the test) is followed by the same
-    # query with until=<oldest createdAt of the page>; the overlapping post is dropped
+    # search: a page that comes with a cursor is followed by the same query with
+    # until=<oldest createdAt of the page>, never the cursor; the overlap is dropped
     mon = make_monitor(data_dir, routes)
     mon.add_term(TERM_WAR, "s")
     mon.add_account("bellingcat.com", "s")
     page1 = json.loads(fx("search_almost_started_a_war.json"))
     page1["cursor"] = "should-not-be-used"
-    routes[search_url(TERM_WAR, limit=3)] = json_response(json.dumps(page1))
-    until_url = search_url(TERM_WAR, limit=3, until="2026-09-21T19:05:41.000Z")
+    routes[search_url(TERM_WAR)] = json_response(json.dumps(page1))
+    until_url = search_url(TERM_WAR, until="2026-09-21T19:05:41.000Z")
     calls = []
     routes[until_url] = lambda req: (
         calls.append(str(req.url)),
@@ -127,13 +127,7 @@ def test_search_pages_with_until_and_feeds_with_cursor(data_dir, routes):
         feed_calls.append(1),
         json_response(fx("feed_chinamediaproject.json")),
     )[1]
-    import ttw_bsky.core as core
-
-    core.SEARCH_PAGE = 3
-    try:
-        s = mon.pull("s", since_seconds=7 * 86400)
-    finally:
-        core.SEARCH_PAGE = 100
+    s = mon.pull("s", since_seconds=7 * 86400)
     assert s.errors == [] and cursor_calls == []
     assert len(calls) == 1 and "until=2026-09-21T19%3A05%3A41.000Z" in calls[0]
     # the feed's first page ends with a post outside the window, so no second page
