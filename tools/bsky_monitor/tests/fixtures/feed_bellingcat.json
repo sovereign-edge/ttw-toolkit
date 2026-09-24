@@ -1,0 +1,144 @@
+{
+ "feed": [
+  {
+   "post": {
+    "uri": "at://did:plc:sb54dpdfefflykmf5bcfvr7t/app.bsky.feed.post/3mw7bc2",
+    "cid": "bafyrei3mw7bc2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "author": {
+     "did": "did:plc:sb54dpdfefflykmf5bcfvr7t",
+     "handle": "bellingcat.com",
+     "displayName": "Bellingcat",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-09-23T10:55:07.509Z",
+     "langs": [
+      "en"
+     ],
+     "text": "How do you trace organised crime through open sources? Learn practical OSINT techniques. Workshop 12 to 13 October 2026."
+    },
+    "bookmarkCount": 0,
+    "replyCount": 0,
+    "repostCount": 23,
+    "likeCount": 65,
+    "quoteCount": 0,
+    "indexedAt": "2026-09-23T10:55:07.509Z",
+    "labels": []
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:sb54dpdfefflykmf5bcfvr7t/app.bsky.feed.post/3mw7bc1",
+    "cid": "bafyrei3mw7bc1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "author": {
+     "did": "did:plc:sb54dpdfefflykmf5bcfvr7t",
+     "handle": "bellingcat.com",
+     "displayName": "Bellingcat",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-09-22T09:15:07.509Z",
+     "langs": [
+      "en"
+     ],
+     "text": "How an AI-generated intelligence report about a Chinese ship almost started a war: what the open sources show.",
+     "embed": {
+      "$type": "app.bsky.embed.external",
+      "external": {
+       "uri": "https://gizmodo.com/ai-almost-started-a-war-chinese-ship-2000700000",
+       "title": "AI Almost Started a War",
+       "description": ""
+      }
+     }
+    },
+    "embed": {
+     "$type": "app.bsky.embed.external#view",
+     "external": {
+      "uri": "https://gizmodo.com/ai-almost-started-a-war-chinese-ship-2000700000",
+      "title": "AI Almost Started a War",
+      "description": ""
+     }
+    },
+    "bookmarkCount": 0,
+    "replyCount": 9,
+    "repostCount": 52,
+    "likeCount": 140,
+    "quoteCount": 6,
+    "indexedAt": "2026-09-22T09:15:07.509Z",
+    "labels": []
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:a1icexk2p3q4r5s6t7u8v9w0/app.bsky.feed.post/3mw7al1",
+    "cid": "bafyrei3mw7al1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "author": {
+     "did": "did:plc:a1icexk2p3q4r5s6t7u8v9w0",
+     "handle": "osint-alice.example.social",
+     "displayName": "Alice",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-09-23T08:02:06.755Z",
+     "langs": [
+      "en"
+     ],
+     "text": "‘Almost started a war’: the chatbot report was entirely false, per two sources."
+    },
+    "bookmarkCount": 0,
+    "replyCount": 1,
+    "repostCount": 3,
+    "likeCount": 12,
+    "quoteCount": 0,
+    "indexedAt": "2026-09-23T08:02:06.755Z",
+    "labels": []
+   },
+   "reason": {
+    "$type": "app.bsky.feed.defs#reasonRepost",
+    "by": {
+     "did": "did:plc:sb54dpdfefflykmf5bcfvr7t",
+     "handle": "bellingcat.com",
+     "displayName": "Bellingcat",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "indexedAt": "2026-09-23T09:00:00.000Z"
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:sb54dpdfefflykmf5bcfvr7t/app.bsky.feed.post/3mw6bc9",
+    "cid": "bafyrei3mw6bc9xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "author": {
+     "did": "did:plc:sb54dpdfefflykmf5bcfvr7t",
+     "handle": "bellingcat.com",
+     "displayName": "Bellingcat",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-09-01T10:00:00.000Z",
+     "langs": [
+      "en"
+     ],
+     "text": "An older Bellingcat post outside the window."
+    },
+    "bookmarkCount": 0,
+    "replyCount": 0,
+    "repostCount": 100,
+    "likeCount": 300,
+    "quoteCount": 0,
+    "indexedAt": "2026-09-01T10:00:00.000Z",
+    "labels": []
+   }
+  }
+ ],
+ "cursor": "2026-09-01T10:00:00.000Z"
+}

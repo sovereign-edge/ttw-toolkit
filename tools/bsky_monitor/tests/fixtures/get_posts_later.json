@@ -1,0 +1,98 @@
+{
+ "posts": [
+  {
+   "uri": "at://did:plc:sb54dpdfefflykmf5bcfvr7t/app.bsky.feed.post/3mw7bc1",
+   "cid": "bafyrei3mw7bc1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "author": {
+    "did": "did:plc:sb54dpdfefflykmf5bcfvr7t",
+    "handle": "bellingcat.com",
+    "displayName": "Bellingcat",
+    "labels": [],
+    "createdAt": "2023-04-28T10:47:07.541Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-09-22T09:15:07.509Z",
+    "langs": [
+     "en"
+    ],
+    "text": "How an AI-generated intelligence report about a Chinese ship almost started a war: what the open sources show.",
+    "embed": {
+     "$type": "app.bsky.embed.external",
+     "external": {
+      "uri": "https://gizmodo.com/ai-almost-started-a-war-chinese-ship-2000700000",
+      "title": "AI Almost Started a War",
+      "description": ""
+     }
+    }
+   },
+   "embed": {
+    "$type": "app.bsky.embed.external#view",
+    "external": {
+     "uri": "https://gizmodo.com/ai-almost-started-a-war-chinese-ship-2000700000",
+     "title": "AI Almost Started a War",
+     "description": ""
+    }
+   },
+   "bookmarkCount": 0,
+   "replyCount": 12,
+   "repostCount": 70,
+   "likeCount": 190,
+   "quoteCount": 9,
+   "indexedAt": "2026-09-22T09:15:07.509Z",
+   "labels": []
+  },
+  {
+   "uri": "at://did:plc:a1icexk2p3q4r5s6t7u8v9w0/app.bsky.feed.post/3mw7al1",
+   "cid": "bafyrei3mw7al1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "author": {
+    "did": "did:plc:a1icexk2p3q4r5s6t7u8v9w0",
+    "handle": "osint-alice.example.social",
+    "displayName": "Alice",
+    "labels": [],
+    "createdAt": "2023-04-28T10:47:07.541Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-09-23T08:02:06.755Z",
+    "langs": [
+     "en"
+    ],
+    "text": "‘Almost started a war’: the chatbot report was entirely false, per two sources."
+   },
+   "bookmarkCount": 0,
+   "replyCount": 1,
+   "repostCount": 3,
+   "likeCount": 13,
+   "quoteCount": 0,
+   "indexedAt": "2026-09-23T08:02:06.755Z",
+   "labels": []
+  },
+  {
+   "uri": "at://did:plc:cmp7hx3wq2rj5lz6d4kfa2mp/app.bsky.feed.post/3mw7cmp1",
+   "cid": "bafyrei3mw7cmp1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "author": {
+    "did": "did:plc:cmp7hx3wq2rj5lz6d4kfa2mp",
+    "handle": "chinamediaproject.bsky.social",
+    "displayName": "China Media Project",
+    "labels": [],
+    "createdAt": "2023-04-28T10:47:07.541Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-09-22T02:10:00.000Z",
+    "langs": [
+     "en"
+    ],
+    "text": "Chinese state media coverage of the AI false-intelligence story has been thin; a notification mechanism is mentioned once."
+   },
+   "bookmarkCount": 0,
+   "replyCount": 3,
+   "repostCount": 17,
+   "likeCount": 41,
+   "quoteCount": 0,
+   "indexedAt": "2026-09-22T02:10:00.000Z",
+   "labels": []
+  }
+ ]
+}

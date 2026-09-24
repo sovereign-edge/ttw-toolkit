@@ -1,0 +1,32 @@
+{
+ "feed": [
+  {
+   "post": {
+    "uri": "at://did:plc:cmp7hx3wq2rj5lz6d4kfa2mp/app.bsky.feed.post/3mw7cmp1",
+    "cid": "bafyrei3mw7cmp1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "author": {
+     "did": "did:plc:cmp7hx3wq2rj5lz6d4kfa2mp",
+     "handle": "chinamediaproject.bsky.social",
+     "displayName": "China Media Project",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-09-22T02:10:00.000Z",
+     "langs": [
+      "en"
+     ],
+     "text": "Chinese state media coverage of the AI false-intelligence story has been thin; a notification mechanism is mentioned once."
+    },
+    "bookmarkCount": 0,
+    "replyCount": 3,
+    "repostCount": 17,
+    "likeCount": 41,
+    "quoteCount": 0,
+    "indexedAt": "2026-09-22T02:10:00.000Z",
+    "labels": []
+   }
+  }
+ ]
+}

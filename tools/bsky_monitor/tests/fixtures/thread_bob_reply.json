@@ -1,0 +1,114 @@
+{
+ "thread": {
+  "$type": "app.bsky.feed.defs#threadViewPost",
+  "post": {
+   "uri": "at://did:plc:b0bzk2p3q4r5s6t7u8v9w0x1/app.bsky.feed.post/3mw7bo1",
+   "cid": "bafyrei3mw7bo1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "author": {
+    "did": "did:plc:b0bzk2p3q4r5s6t7u8v9w0x1",
+    "handle": "bob-watches-ships.example.social",
+    "displayName": "Bob",
+    "labels": [],
+    "createdAt": "2023-04-28T10:47:07.541Z"
+   },
+   "record": {
+    "$type": "app.bsky.feed.post",
+    "createdAt": "2026-09-21T19:05:41.000Z",
+    "langs": [
+     "en"
+    ],
+    "text": "Reply: the notification mechanism was never triggered because the report almost started a war before anyone checked the AIS track.",
+    "reply": {
+     "root": {
+      "uri": "at://did:plc:carak2p3q4r5s6t7u8v9w0x2/app.bsky.feed.post/3mw7ca0",
+      "cid": "bafyrei3mw7ca0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     },
+     "parent": {
+      "uri": "at://did:plc:carak2p3q4r5s6t7u8v9w0x2/app.bsky.feed.post/3mw7ca0",
+      "cid": "bafyrei3mw7ca0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   },
+   "bookmarkCount": 0,
+   "replyCount": 1,
+   "repostCount": 0,
+   "likeCount": 4,
+   "quoteCount": 0,
+   "indexedAt": "2026-09-21T19:05:41.000Z",
+   "labels": []
+  },
+  "parent": {
+   "$type": "app.bsky.feed.defs#threadViewPost",
+   "post": {
+    "uri": "at://did:plc:carak2p3q4r5s6t7u8v9w0x2/app.bsky.feed.post/3mw7ca0",
+    "cid": "bafyrei3mw7ca0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "author": {
+     "did": "did:plc:carak2p3q4r5s6t7u8v9w0x2",
+     "handle": "cara.example.social",
+     "displayName": "Cara",
+     "labels": [],
+     "createdAt": "2023-04-28T10:47:07.541Z"
+    },
+    "record": {
+     "$type": "app.bsky.feed.post",
+     "createdAt": "2026-09-21T18:30:00.000Z",
+     "langs": [
+      "en"
+     ],
+     "text": "Thread: what we know about the AI hotline proposal after the Chinese ship scare."
+    },
+    "bookmarkCount": 0,
+    "replyCount": 2,
+    "repostCount": 8,
+    "likeCount": 30,
+    "quoteCount": 0,
+    "indexedAt": "2026-09-21T18:30:00.000Z",
+    "labels": []
+   },
+   "replies": []
+  },
+  "replies": [
+   {
+    "$type": "app.bsky.feed.defs#threadViewPost",
+    "post": {
+     "uri": "at://did:plc:carak2p3q4r5s6t7u8v9w0x2/app.bsky.feed.post/3mw7ca2",
+     "cid": "bafyrei3mw7ca2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "author": {
+      "did": "did:plc:carak2p3q4r5s6t7u8v9w0x2",
+      "handle": "cara.example.social",
+      "displayName": "Cara",
+      "labels": [],
+      "createdAt": "2023-04-28T10:47:07.541Z"
+     },
+     "record": {
+      "$type": "app.bsky.feed.post",
+      "createdAt": "2026-09-21T19:40:00.000Z",
+      "langs": [
+       "en"
+      ],
+      "text": "Agreed, and the AI hotline idea predates this incident.",
+      "reply": {
+       "root": {
+        "uri": "at://did:plc:carak2p3q4r5s6t7u8v9w0x2/app.bsky.feed.post/3mw7ca0",
+        "cid": "bafyrei3mw7ca0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+       },
+       "parent": {
+        "uri": "at://did:plc:b0bzk2p3q4r5s6t7u8v9w0x1/app.bsky.feed.post/3mw7bo1",
+        "cid": "bafyrei3mw7bo1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+       }
+      }
+     },
+     "bookmarkCount": 0,
+     "replyCount": 0,
+     "repostCount": 0,
+     "likeCount": 2,
+     "quoteCount": 0,
+     "indexedAt": "2026-09-21T19:40:00.000Z",
+     "labels": []
+    },
+    "replies": []
+   }
+  ],
+  "threadContext": {}
+ }
+}
