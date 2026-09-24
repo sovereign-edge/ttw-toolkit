@@ -11,6 +11,7 @@ from collections.abc import Callable
 from mcp.server.mcpserver import MCPServer
 
 from ttw_mcp import __version__, tools
+from ttw_mcp.tools_evidence import EVIDENCE_TOOLS
 
 INSTRUCTIONS = """ttw-toolkit: an OSINT research toolkit for a one-person publication.
 All timestamps are UTC. Every fetch is stored as evidence (raw bytes, SHA-256, extracted
@@ -19,7 +20,9 @@ refuse automated access are recorded as refusals, not worked around. Reports are
 Tools are grouped by prefix: archive_ (was a page edited?), bsky_ (Bluesky monitoring),
 watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
 credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
-mutation ledger; candidates for human verification, not findings), reports_/report_.
+mutation ledger; candidates for human verification, not findings), search/story_ (full-text
+search across everything and story objects linking items across tools), evidence_ (WARC
+records, daily manifests, trusted timestamps, verifiable export bundles), reports_/report_.
 Network tools can take from seconds to minutes because of the per-host rate limiter."""
 
 # (function, description). Order is the order shown to the model.
@@ -181,7 +184,7 @@ def build_server() -> MCPServer:
         instructions=INSTRUCTIONS,
         version=__version__,
     )
-    for fn, description in TOOLS:
+    for fn, description in [*TOOLS, *EVIDENCE_TOOLS]:
         server.tool(name=fn.__name__, description=description)(fn)
     return server
 

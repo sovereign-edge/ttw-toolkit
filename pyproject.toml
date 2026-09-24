@@ -12,6 +12,7 @@ dependencies = [
     "lxml>=5.0",
     "py3langid>=0.2",
     "python-dateutil>=2.9",
+    "warcio>=1.7",
 ]
 
 [project.optional-dependencies]

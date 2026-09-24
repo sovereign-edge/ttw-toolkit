@@ -31,6 +31,7 @@ TOOLS = [
     ("propagation-tracer", "Propagation", "/trace"),
     ("story", "Stories", "/stories"),
     ("search", "Search", "/search"),
+    ("evidence", "Evidence", "/evidence"),
 ]
 
 

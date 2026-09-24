@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Evidence, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Evidence provenance</h2>
+<p class="sub">WARC records for every capture, daily manifests of file hashes, trusted timestamps on those manifests, and export bundles a third party can verify.</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">WARC</h3>
+<p>{{ warc_files|length }} WARC files. {% if unwarced %}<span class="tag warn">{{ unwarced }} captures without a WARC record</span>{% else %}<span class="tag ok">every capture has a WARC record</span>{% endif %}</p>
+<div class="actions">
+  <form method="post" action="/evidence/warc/sync" class="inline"><button {{ '' if unwarced else 'class=quiet' }}>Backfill WARC records</button></form>
+  <form method="post" action="/evidence/warc/verify" class="inline row"><input type="text" name="since" value="7d" style="min-width:70px"><button class="quiet">Verify digests</button></form>
+</div>
+{% if warc_files %}<details><summary class="muted">Files</summary><table>{% for p, size in warc_files %}<tr><td class="mono">{{ p }}</td><td class="num">{{ size }} B</td></tr>{% endfor %}</table></details>{% endif %}
+</div>
+<div class="card">
+<h3 style="margin-top:0">Manifests and timestamps</h3>
+<form method="post" action="/evidence/manifest" class="row"><div><label>Date (UTC, blank = today)</label><input type="text" name="date" placeholder="2026-09-24" style="min-width:120px"></div><div><button>Generate manifest</button></div></form>
+<form method="post" action="/evidence/timestamp" class="row" style="margin-top:8px"><div><label>Date</label><input type="text" name="date" placeholder="2026-09-24" style="min-width:120px"></div><div><button class="quiet">Timestamp (RFC 3161)</button></div></form>
+<form method="post" action="/evidence/verify" class="row" style="margin-top:8px"><div><label>Date</label><input type="text" name="date" placeholder="2026-09-24" style="min-width:120px"></div><div><button class="quiet">Verify manifest and token</button></div></form>
+</div>
+</div>
+
+<h3>Manifests</h3>
+{% if manifests %}
+<table><tr><th>Date</th><th>File</th><th>sha256</th><th>Generated (UTC)</th><th>State</th></tr>
+{% for m in manifests %}<tr><td>{{ m.date }}</td><td class="mono">{{ m.path }}</td><td class="mono">{{ m.sha256|short }}</td><td class="mono">{{ m.generated_at }}</td><td>{% if m.superseded %}<span class="tag">superseded</span>{% else %}<span class="tag ok">current</span>{% endif %}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No manifests yet.</p>{% endif %}
+
+<h3>Timestamps</h3>
+{% if timestamps %}
+<table><tr><th>Manifest</th><th>Method</th><th>Authority</th><th>Timestamp (UTC)</th><th>Token</th><th>Verified</th></tr>
+{% for t in timestamps %}<tr><td>{{ t.manifest_id }}</td><td>{{ t.method }}</td><td class="wrap">{{ t.tsa_url }}</td><td class="mono">{{ t.timestamp_utc or '' }}</td><td class="mono">{{ t.token_path }}</td><td>{% if t.verified %}<span class="tag ok">yes</span>{% else %}<span class="tag warn">not yet</span>{% endif %}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No timestamps yet.</p>{% endif %}
+
+<h3>Export a bundle</h3>
+<div class="card">
+<form method="post" action="/evidence/export" class="row">
+  <div><label>Tracked URL or archiver id</label><input type="text" name="url" class="wide"></div>
+  <div><label>or tool</label><input type="text" name="tool" placeholder="official-watch" style="min-width:140px"></div>
+  <div><label>window</label><input type="text" name="since" placeholder="7d" style="min-width:70px"></div>
+  <div><label>or story slug</label><input type="text" name="story" placeholder="ai-ship" style="min-width:120px"></div>
+  <div><button>Download zip</button></div>
+</form>
+<p class="muted" style="margin:8px 0 0">The zip holds raw files, extracted text, the WARC records, a CSV of the capture rows, a sha256 manifest, any timestamp tokens, and a README with the verification commands.</p>
+</div>
+{% endblock %}

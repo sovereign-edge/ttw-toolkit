@@ -26,7 +26,7 @@ quit and reopen Claude:
 ```
 
 After the restart, the connector appears under Settings, Connectors (or the tools
-menu in a chat) as "ttw-toolkit" with 42 tools. Ask things like "was the CNN AI ship
+menu in a chat) as "ttw-toolkit" with 58 tools. Ask things like "was the CNN AI ship
 article edited after publication?", "pull the ship-story set from Bluesky for the last
 day and give me the digest", or "run the official sources and tell me if anything
 matched".
@@ -46,6 +46,8 @@ above. Never use the publication's own accounts.
 | watch_ | `sources`, `run`, `alert_rules`, `add_alert`, `alert_hits`, `items`, `pair_check`, `digest` |
 | reddit_ | `status`, `search`, `thread`, `track`, `run`, `report`, `digest` (all accept `fixtures=true` for sample data) |
 | trace_ | `cases`, `new`, `search`, `add_pickup`, `capture`, `ledger`, `timeline`, `report` |
+| search, story_ | `search`, `search_index`, `story_new`, `story_link`, `story_auto_link`, `story_show`, `story_list`, `story_timeline`, `story_report` |
+| evidence_ | `status`, `warc_sync`, `warc_verify`, `manifest`, `timestamp`, `verify`, `export` |
 
 Every tool returns Markdown or plain text, never JSON. Report and digest tools also
 write the file under `data/reports/<tool>/` so the same output is on disk.

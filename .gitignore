@@ -16,3 +16,7 @@ data/ttw.db-wal
 data/ttw.db-shm
 data/raw/
 data/text/
+data/warc/
+data/manifests/
+data/exports/
+data/incoming/

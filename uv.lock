@@ -2548,6 +2548,7 @@ dependencies = [
     { name = "python-dateutil" },
     { name = "readability-lxml" },
     { name = "trafilatura" },
+    { name = "warcio" },
 ]
 
 [package.optional-dependencies]
@@ -2572,6 +2573,7 @@ requires-dist = [
     { name = "readability-lxml", specifier = ">=0.8" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
     { name = "trafilatura", specifier = ">=1.12" },
+    { name = "warcio", specifier = ">=1.7" },
 ]
 provides-extras = ["dev"]
 

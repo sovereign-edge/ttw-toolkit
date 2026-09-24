@@ -7,6 +7,7 @@ import asyncio
 import pytest
 from ttw_mcp import tools
 from ttw_mcp.server import TOOLS, build_server
+from ttw_mcp.tools_evidence import EVIDENCE_TOOLS
 
 
 @pytest.fixture
@@ -22,7 +23,7 @@ def test_every_tool_is_registered_with_a_description():
     server = build_server()
     listed = asyncio.run(server.list_tools())
     names = {t.name for t in listed}
-    assert names == {fn.__name__ for fn, _ in TOOLS}
+    assert names == {fn.__name__ for fn, _ in [*TOOLS, *EVIDENCE_TOOLS]}
     assert all(t.description for t in listed)
     assert len(names) >= 40
 

@@ -43,6 +43,12 @@ def create_app() -> FastAPI:
         app.include_router(search.router)
     except ImportError:
         pass
+    try:
+        from ttw_app.routes import evidence
+
+        app.include_router(evidence.router)
+    except ImportError:
+        pass
     return app
 
 
