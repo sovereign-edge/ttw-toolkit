@@ -620,3 +620,160 @@ def trace_report(slug: str) -> str:
         + "\n\n"
         + _report_link(path)
     )
+
+
+# search and stories -----------------------------------------------------------------
+
+
+def _search():
+    from ttw_story.search import Search
+
+    return Search(conn=_conn(), data_dir=paths.data_dir())
+
+
+def _stories():
+    from ttw_story.stories import Stories
+
+    return Stories(conn=_conn(), data_dir=paths.data_dir())
+
+
+def _lines(text: str | None) -> list[str]:
+    return [x.strip() for x in (text or "").splitlines() if x.strip()]
+
+
+def search(
+    query: str,
+    kind: str | None = None,
+    tool: str | None = None,
+    since: str | None = None,
+    limit: int = 30,
+) -> str:
+    from ttw_story.cli import hits_table
+    from ttw_story.search import QueryError
+
+    try:
+        since_s = _since(since, None)
+    except ValueError as exc:
+        return str(exc)
+    try:
+        hits = _search().query(
+            query, kind=kind or None, tool=tool or None, since_seconds=since_s, limit=limit
+        )
+    except QueryError as exc:
+        return str(exc)
+    if not hits:
+        return "No hits. If the data is new, run search_index first."
+    return hits_table(hits)
+
+
+def search_index() -> str:
+    from ttw_story.cli import index_table
+
+    s = _search()
+    summary = s.index()
+    total = sum(s.counts().values())
+    return index_table(summary) + f"\n\n{total} documents in the index."
+
+
+def story_new(slug: str, title: str, notes: str | None = None) -> str:
+    try:
+        row = _stories().new(slug, title, notes)
+    except ValueError as exc:
+        return str(exc)
+    return f"Story #{row['id']} {row['slug']}: {row['title']}"
+
+
+def story_link(slug: str, kind: str, ref: str, note: str | None = None) -> str:
+    try:
+        link, created = _stories().link(slug, kind, ref, note=note)
+    except (LookupError, ValueError) as exc:
+        return str(exc)
+    return ("Linked " if created else "Already linked ") + f"{kind} {ref}: {link['title']}"
+
+
+def story_auto_link(slug: str, urls: str | None = None, terms: str | None = None) -> str:
+    url_list, term_list = _lines(urls), _lines(terms)
+    if not url_list and not term_list:
+        return "Give at least one URL or term, one per line."
+    st = _stories()
+    if not st.search.counts():
+        st.search.index()
+    try:
+        s = st.auto_link(slug, urls=url_list, terms=term_list)
+    except LookupError as exc:
+        return str(exc)
+    lines = ["note: " + n for n in s.notes]
+    lines += [
+        f"linked {x['kind']} {x['ref']}: {x['title']}  [{'; '.join(x['matched'])}]"
+        for x in s.linked
+    ]
+    lines.append(
+        f"{len(s.linked)} linked, {s.already} already linked, {s.skipped} skipped as redundant "
+        f"({len(s.queries)} queries). Auto links are marked auto; unlink false positives with ttw-story unlink."
+    )
+    return "\n".join(lines)
+
+
+def story_show(slug: str) -> str:
+    st = _stories()
+    story = st.get(slug)
+    if story is None:
+        return f"No story {slug!r}. Use story_list to see what exists."
+    lines = [f"# {story['title']}", "", f"slug {story['slug']}, created {story['created_at']}"]
+    if story["notes"]:
+        lines += ["", story["notes"]]
+    links = st.links(slug)
+    if not links:
+        lines += ["", "Nothing linked yet."]
+        return "\n".join(lines)
+    lines += [
+        "",
+        _table(
+            ["kind", "ref", "title", "source", "note", "reference"],
+            [
+                [
+                    x["kind"],
+                    x["ref"],
+                    x["title"],
+                    x["source"],
+                    x["note"] or "",
+                    x["link"] or x["url"],
+                ]
+                for x in links
+            ],
+        ),
+    ]
+    return "\n".join(lines)
+
+
+def story_list() -> str:
+    rows = _stories().list()
+    if not rows:
+        return "No stories."
+    return _table(
+        ["slug", "title", "links", "created (UTC)"],
+        [[r["slug"], r["title"], r["n_links"], r["created_at"]] for r in rows],
+    )
+
+
+def story_timeline(slug: str) -> str:
+    st = _stories()
+    try:
+        md, csv_path = st.write_timeline(slug)
+    except LookupError as exc:
+        return str(exc)
+    return st.timeline_markdown(slug) + f"\n\nWritten to {md} and {csv_path}"
+
+
+def story_report(slug: str) -> str:
+    st = _stories()
+    try:
+        body, params, counts = st.report_markdown(slug)
+        path = st.write_report(slug)
+    except LookupError as exc:
+        return str(exc)
+    return (
+        _md_with_header(body, params, counts, f"Story report: {params['title']}")
+        + "\n\n"
+        + _report_link(path)
+    )

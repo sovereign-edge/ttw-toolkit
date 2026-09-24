@@ -80,9 +80,11 @@ def test_search_page_index_job_and_results(client):
     assert 'href="/reports/archiver/2026-09-24_example.md"' in r.text
     assert "<strong>almost started a war</strong>" in r.text
     r = client.get("/search", params={"q": "almost started a war", "kind": "report"})
-    assert "1 hit for" in r.text and "/archiver/" not in r.text
+    assert "1 hit for" in r.text and f'href="/archiver/{tracked_id}"' not in r.text
     r = client.get("/search", params={"q": "almost started a war", "tool": "archiver"})
-    assert "1 hit for" in r.text
+    assert "2 hits" in r.text  # the capture, and the report under reports/archiver
+    r = client.get("/search", params={"q": "almost started a war", "tool": "official-watch"})
+    assert "No hits." in r.text
     r = client.get("/search", params={"q": "ab"})
     assert r.status_code == 200 and "at least 3 characters" in r.text
     r = client.get("/search", params={"q": "almost", "since": "soon"})

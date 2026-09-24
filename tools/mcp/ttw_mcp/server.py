@@ -144,6 +144,33 @@ TOOLS: list[tuple[Callable, str]] = [
         "Markdown timeline of pickups by first-seen hour, language, country, outlet and wire flag; CSV written alongside.",
     ),
     (tools.trace_report, "Full Markdown propagation report for a case. Also written to reports."),
+    (
+        tools.search,
+        "Full-text search across every tool (capture texts, Bluesky posts, Reddit posts and comments, official items, tracer claims and pickups, reports): substring match, Chinese included, 3+ characters, FTS5 syntax passes through; filter by kind, tool or a window like 7d.",
+    ),
+    (
+        tools.search_index,
+        "Index new and changed documents into the search index (incremental, safe to run any time).",
+    ),
+    (tools.story_new, "Create a story: a slug and title that group things from every tool."),
+    (
+        tools.story_link,
+        "Link one thing to a story by kind (tracked_url, capture, bsky_post, reddit_post, watch_item, trace_case, trace_pickup, report) and reference (id, at:// URI, case slug, or tool/report.md).",
+    ),
+    (
+        tools.story_auto_link,
+        "Auto-link every Bluesky post, Reddit post, official item, pickup and capture whose text or URL contains one of the URLs (full, or domain plus path slug) or terms, one per line; links are marked auto for review.",
+    ),
+    (tools.story_show, "Show a story with its links grouped by kind and where to open each one."),
+    (tools.story_list, "List stories with link counts."),
+    (
+        tools.story_timeline,
+        "Markdown timeline across everything linked to a story, by UTC time: captures, Wayback snapshots, official items with alert hits, Bluesky posts per hour with the top three, Reddit posts, pickups; CSV written alongside.",
+    ),
+    (
+        tools.story_report,
+        "Full Markdown story report: timeline, per-tool sections and the reports linked. Also written to reports.",
+    ),
 ]
 
 
