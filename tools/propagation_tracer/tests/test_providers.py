@@ -51,7 +51,8 @@ def test_validate_query_mirrors_gdelt_rules():
     assert validate_query("Chinese ship nuclear") == []
     assert validate_query('"almost started a war"') == []
     assert any("too short" in p and "'AI'" in p for p in validate_query("AI Chinese ship nuclear"))
-    assert any("too short" in p for p in validate_query("人工智能 中国船 核"))
+    assert validate_query("人工智能 中国船 核") == []  # Chinese words are left to the API
+    assert validate_query("AI 中國船 登船") == ["keyword too short for GDELT (min 3 chars): 'AI'"]
     assert validate_query('"unbalanced') == ["unbalanced double quotes"]
     assert validate_query("  ") == ["empty term"]
 

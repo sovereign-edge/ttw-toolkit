@@ -17,7 +17,14 @@ from urllib.parse import urlencode
 from ttw_core.fetch import Fetcher
 from ttw_core.timeutil import parse_dt
 from ttw_trace.heuristics import traditional_rule
-from ttw_trace.providers.base import Hit, SearchOutcome, Sink, domain_of, terms_for_lang
+from ttw_trace.providers.base import (
+    Hit,
+    SearchOutcome,
+    Sink,
+    domain_of,
+    has_cjk,
+    terms_for_lang,
+)
 
 NAME = "gdelt"
 HOST = "api.gdeltproject.org"
@@ -75,6 +82,10 @@ def validate_query(term: str) -> list[str]:
         if word.lower() in ("or", "and", "not", "-") or word.startswith("-"):
             continue
         if ":" in word:
+            continue
+        if has_cjk(word):
+            # GDELT's minimum is documented for Latin keywords; Chinese words are often
+            # two characters, so they are sent as given and the API's answer is recorded.
             continue
         if len(word) < MIN_KEYWORD_CHARS:
             problems.append(
