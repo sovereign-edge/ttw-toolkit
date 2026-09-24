@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}ttw-toolkit{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="layout">
+<nav class="side">
+  <h1>ttw-toolkit</h1>
+  <a href="/" class="{{ 'active' if active == 'dashboard' else '' }}">Dashboard</a>
+  <div class="group">Tools</div>
+  {% for key, label, href in tools %}
+  <a href="{{ href }}" class="{{ 'active' if active == href.strip('/') else '' }}">{{ label }}</a>
+  {% endfor %}
+  <div class="group">Toolkit</div>
+  <a href="/jobs" class="{{ 'active' if active == 'jobs' else '' }}">Jobs</a>
+  <a href="/reports" class="{{ 'active' if active == 'reports' else '' }}">Reports</a>
+  <a href="/settings" class="{{ 'active' if active == 'settings' else '' }}">Settings</a>
+  <div class="foot">local only, {{ now_utc }}<br>app {{ version }}, core {{ core_version }}</div>
+</nav>
+<main>
+  {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</div>
+</body>
+</html>

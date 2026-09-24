@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ t.label or t.url }}, archiver{% endblock %}
+{% block content %}
+<p class="muted"><a href="/archiver">Archiver</a> / #{{ t.id }}</p>
+<h2>{{ t.label or t.url }}</h2>
+<p class="sub wrap"><a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.url }}</a><br>
+tracked since {{ t.created_at }}, re-capture {{ format_interval(t.interval_seconds) if t.interval_seconds else 'manual only' }}, last automated capture {{ t.last_capture_at or 'never' }}</p>
+
+<div class="actions">
+  <form method="post" action="/archiver/{{ t.id }}/capture" class="inline"><button type="submit">Capture now</button></form>
+  <form method="post" action="/archiver/{{ t.id }}/wayback" class="inline"><button type="submit" class="quiet">Submit to Wayback</button></form>
+  <form method="post" action="/archiver/{{ t.id }}/report" class="inline"><button type="submit" class="quiet">Write report</button></form>
+</div>
+
+<div class="card">
+<form method="post" action="/archiver/{{ t.id }}/import" enctype="multipart/form-data" class="row">
+  <div><label>Import a browser-saved copy (HTML)</label><input type="file" name="file" accept=".html,.htm,.txt" required></div>
+  <div><label>Captured at (UTC, optional, to backdate)</label><input type="text" name="captured_at" placeholder="2026-09-18T17:29:10Z"></div>
+  <div><button type="submit" class="quiet">Import</button></div>
+</form>
+<p class="muted" style="margin:8px 0 0">Use this when the site refuses automated fetches, or to bring in an archive copy. Browser-saved copies differ from server HTML at social embeds; read a fetch-versus-import diff with that in mind.</p>
+</div>
+
+<h3>Captures</h3>
+<table>
+<tr><th>id</th><th>Captured (UTC)</th><th>Status</th><th>sha256</th><th>Kind</th><th>Changed</th><th>Lang</th><th>Note</th></tr>
+{% for c in caps %}
+<tr>
+<td>{{ c.id }}</td><td class="mono">{{ c.captured_at }}</td><td>{{ c.status if c.status is not none else '-' }}</td>
+<td class="mono">{{ c.sha256|short }}</td>
+<td><span class="tag {{ 'ok' if c.kind in ('fetch','manual_import') else 'warn' }}">{{ c.kind }}</span></td>
+<td>{% if c.id in changed_by_to %}{% if changed_by_to[c.id] %}<span class="tag bad">yes</span>{% else %}no{% endif %}{% elif c.text_path %}<span class="muted">first</span>{% else %}<span class="muted">n/a</span>{% endif %}</td>
+<td>{{ c.lang or '' }}</td><td class="wrap">{{ c.note or '' }}</td>
+</tr>
+{% endfor %}
+</table>
+{% if caps|length >= 2 %}
+<form method="get" action="/archiver/{{ t.id }}/diff" class="row" style="margin-top:10px">
+  <div><label>Compare capture</label><input type="number" name="from_id" style="min-width:90px" placeholder="from"></div>
+  <div><label>with</label><input type="number" name="to_id" style="min-width:90px" placeholder="to"></div>
+  <div><button type="submit" class="quiet small">Diff</button></div>
+  <div class="muted" style="align-self:center">Leave both empty for previous versus latest.</div>
+</form>
+{% endif %}
+
+<h3>Text diffs</h3>
+{% if diffs %}
+{% for d in diffs %}
+<div class="card" id="diff-{{ d.id }}">
+<strong>Capture {{ d.from_capture }} to {{ d.to_capture }}:</strong>
+{% if d.changed %}<span class="tag bad">changed</span>{% else %}<span class="tag ok">no material change</span>{% endif %}
+<span class="muted">+{{ d.added_chars }} / -{{ d.removed_chars }} chars, computed {{ d.created_at }}</span>
+<pre class="diff">{{ diff_html(d.unified_diff) | safe }}</pre>
+</div>
+{% endfor %}
+{% else %}
+<p class="muted">Fewer than two captures with extracted text.</p>
+{% endif %}
+
+<h3>Wayback</h3>
+{% if snaps %}
+<ul>{% for s in snaps %}<li>{{ s.kind }}: {{ s.archived_at or 'unknown time' }}, <a href="{{ s.archive_url }}" target="_blank" rel="noopener">{{ s.archive_url }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">No snapshots recorded.</p>{% endif %}
+{% if attempts %}
+<p class="muted">Failed Save Page Now submissions:</p>
+<ul>{% for a in attempts %}<li class="muted">{{ a.attempted_at }}: status {{ a.status if a.status is not none else 'no response' }}, {{ a.detail }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

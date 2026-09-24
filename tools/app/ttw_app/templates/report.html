@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}, ttw-toolkit{% endblock %}
+{% block content %}
+<p class="muted"><a href="/reports">Reports</a> / {{ tool }} / {{ name }} · <a href="/reports/{{ tool }}/{{ name }}?raw=1">raw</a></p>
+{% if is_markdown %}
+<div class="card md">{{ html | safe }}</div>
+{% else %}
+<pre>{{ text }}</pre>
+{% endif %}
+{% endblock %}

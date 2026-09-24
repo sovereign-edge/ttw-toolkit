@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Dashboard, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Dashboard</h2>
+<p class="sub">Everything runs on this machine. All times UTC unless labelled local.</p>
+<div class="cards">
+  {% for label, value, href in stats %}
+  <a class="card" href="{{ href }}" style="text-decoration:none;color:inherit">
+    <div class="stat">{{ value }}<small>{{ label }}</small></div>
+  </a>
+  {% endfor %}
+</div>
+<div class="two">
+<div>
+<h3>Recent jobs</h3>
+{% if jobs %}
+<table><tr><th>#</th><th>Tool</th><th>Job</th><th>Status</th><th>Started</th></tr>
+{% for j in jobs %}
+<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ j.tool }}</td><td>{{ j.name }}</td>
+<td><span class="tag {{ {'done':'ok','failed':'bad','running':'run','queued':'run','abandoned':'warn'}[j.status] }}">{{ j.status }}</span></td>
+<td class="mono">{{ j.started_at or j.created_at }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No jobs yet.</p>{% endif %}
+</div>
+<div>
+<h3>Latest reports</h3>
+{% if reports %}
+<table><tr><th>Tool</th><th>Report</th><th>Written</th></tr>
+{% for r in reports %}
+<tr><td>{{ r.tool }}</td><td><a href="/reports/{{ r.tool }}/{{ r.name }}">{{ r.name }}</a></td><td class="mono">{{ r.mtime }}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No reports yet.</p>{% endif %}
+</div>
+</div>
+{% endblock %}

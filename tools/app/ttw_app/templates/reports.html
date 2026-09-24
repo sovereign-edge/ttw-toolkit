@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Reports, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Reports</h2>
+<p class="sub">Markdown written by the tools under <code>{{ reports_dir }}</code>. Paste them into an analysis session as they are.</p>
+{% for tool, items in grouped %}
+<h3>{{ tool }}</h3>
+<table><tr><th>Report</th><th>Written (UTC)</th><th class="num">Size</th></tr>
+{% for r in items %}
+<tr><td><a href="/reports/{{ tool }}/{{ r.name }}">{{ r.name }}</a></td><td class="mono">{{ r.mtime }}</td><td class="num">{{ r.size }}</td></tr>
+{% endfor %}
+</table>
+{% else %}
+<p class="muted">No reports yet. Run a tool and generate one from its page.</p>
+{% endfor %}
+{% endblock %}

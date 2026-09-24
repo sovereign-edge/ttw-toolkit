@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job.id }}, ttw-toolkit{% endblock %}
+{% block head %}{% if job.status in ('queued', 'running') %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block content %}
+<h2>Job {{ job.id }}: {{ job.tool }} {{ job.name }}</h2>
+<p class="sub">
+  <span class="tag {{ {'done':'ok','failed':'bad','running':'run','queued':'run','abandoned':'warn'}[job.status] }}">{{ job.status }}</span>
+  created {{ job.created_at }}{% if job.started_at %}, started {{ job.started_at }}{% endif %}{% if job.finished_at %}, finished {{ job.finished_at }}{% endif %}
+</p>
+{% if job.params_json and job.params_json != '{}' %}<p class="mono muted">{{ job.params_json }}</p>{% endif %}
+{% if job.result %}<div class="card"><strong>Result.</strong> <span class="wrap">{{ job.result }}</span></div>{% endif %}
+{% if job.error %}<div class="flash err">{{ job.error }}</div>{% endif %}
+<h3>Log</h3>
+<pre>{{ job.log or '(nothing logged yet)' }}</pre>
+<p><a href="/jobs">All jobs</a></p>
+{% endblock %}

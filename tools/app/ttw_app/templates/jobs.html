@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Jobs, ttw-toolkit{% endblock %}
+{% block head %}{% if active_any %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<h2>Jobs</h2>
+<p class="sub">Long commands run one at a time in the background. {% if active_any %}A job is running; this page refreshes every 3 seconds.{% endif %}</p>
+<table><tr><th>#</th><th>Tool</th><th>Job</th><th>Status</th><th>Created</th><th>Finished</th><th>Result</th></tr>
+{% for j in jobs %}
+<tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td>{{ j.tool }}</td><td>{{ j.name }}</td>
+<td><span class="tag {{ {'done':'ok','failed':'bad','running':'run','queued':'run','abandoned':'warn'}[j.status] }}">{{ j.status }}</span></td>
+<td class="mono">{{ j.created_at }}</td><td class="mono">{{ j.finished_at or '' }}</td>
+<td class="wrap">{{ j.result or j.error or '' }}</td></tr>
+{% endfor %}
+</table>
+{% endblock %}

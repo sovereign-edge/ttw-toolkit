@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Archiver, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Archiver</h2>
+<p class="sub">Preserve what a page said, diff its article text over time, submit to the Wayback Machine.</p>
+
+<div class="card">
+<form method="post" action="/archiver/add" class="row">
+  <div><label>URL</label><input type="url" name="url" class="wide" required placeholder="https://"></div>
+  <div><label>Label</label><input type="text" name="label" placeholder="short-name"></div>
+  <div><label>Re-capture every</label><input type="text" name="every" placeholder="6h" style="min-width:90px"></div>
+  <div><button type="submit">Add and capture</button></div>
+</form>
+</div>
+
+<div class="actions">
+  <a class="btn quiet" href="/archiver">All</a>
+  <a class="btn quiet" href="/archiver?changed=1">Only changed</a>
+  <form method="post" action="/archiver/run" class="inline"><button type="submit" class="quiet" title="Capture every URL whose interval has elapsed">Run due captures{% if due %} ({{ due|length }} due){% endif %}</button></form>
+</div>
+
+{% if rows %}
+<table>
+<tr><th>#</th><th>URL</th><th>Label</th><th>Every</th><th class="num">Captures</th><th class="num">Changes</th><th>Last</th><th>Last kind</th></tr>
+{% for r in rows %}
+<tr>
+<td><a href="/archiver/{{ r.id }}">{{ r.id }}</a></td>
+<td class="wrap"><a href="/archiver/{{ r.id }}">{{ r.url }}</a></td>
+<td>{{ r.label or '' }}</td>
+<td>{{ format_interval(r.interval_seconds) if r.interval_seconds else 'manual' }}{% if r.id in due %} <span class="tag warn">due</span>{% endif %}</td>
+<td class="num">{{ r.n_captures }}</td>
+<td class="num">{% if r.n_changed %}<span class="tag bad">{{ r.n_changed }}</span>{% else %}0{% endif %}</td>
+<td class="mono">{{ r.last_capture_at or '' }}</td>
+<td>{% if r.last_kind %}<span class="tag {{ 'ok' if r.last_kind in ('fetch','manual_import') else 'warn' }}">{{ r.last_kind }}</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}
+<p class="muted">Nothing tracked{% if changed %} with changes{% endif %} yet.</p>
+{% endif %}
+{% endblock %}

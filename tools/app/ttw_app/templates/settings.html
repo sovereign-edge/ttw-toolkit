@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Settings, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Settings</h2>
+<p class="sub">Read-only view of where things live and which research credentials the tools can see. Credentials are read from the environment (or a gitignored <code>.env</code>), never stored here.</p>
+<div class="card">
+<table>
+<tr><th>Data directory</th><td class="mono">{{ data_dir }}</td></tr>
+<tr><th>Database</th><td class="mono">{{ db_path }} ({{ db_size }})</td></tr>
+<tr><th>Raw evidence files</th><td class="mono">{{ raw_count }} files, {{ raw_size }}</td></tr>
+<tr><th>User agent</th><td class="mono">{{ user_agent }}</td></tr>
+<tr><th>Default rate limit</th><td>one request per {{ rate }} seconds per host</td></tr>
+<tr><th>Time</th><td class="mono">{{ time_label }}</td></tr>
+</table>
+</div>
+<h3>Credentials</h3>
+<table><tr><th>Variable</th><th>Used by</th><th>Present</th></tr>
+{% for var, tool, present in creds %}
+<tr><td class="mono">{{ var }}</td><td>{{ tool }}</td><td>{% if present %}<span class="tag ok">set</span>{% else %}<span class="tag warn">missing</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+<h3>Tools installed</h3>
+<table><tr><th>Tool</th><th>Package</th><th>Status</th></tr>
+{% for name, pkg, ok, detail in installed %}
+<tr><td>{{ name }}</td><td class="mono">{{ pkg }}</td><td>{% if ok %}<span class="tag ok">installed</span> {{ detail }}{% else %}<span class="tag warn">not installed</span> {{ detail }}{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% endblock %}
