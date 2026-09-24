@@ -185,19 +185,25 @@ Other tools and the web app call the collector in-process:
 from ttw_reddit.core import RedditCollector
 from ttw_reddit.client import FixtureClient
 
-rc = RedditCollector()                     # opens data/ttw.db, applies migrations,
-                                           # builds a praw client from the environment on first use
+rc = RedditCollector()  # opens data/ttw.db, applies migrations,
+# builds a praw client from the environment on first use
 rc = RedditCollector(client=FixtureClient("tools/reddit_collector/tests/fixtures/reddit"))
 present, why = rc.credentials_status()
 rows = rc.search('"AI" "Chinese ship" CNN', ["r/OSINT"], since_seconds=7 * 86400, limit=100)
 post = rc.thread("https://redd.it/1nkq7xa")
-rc.track("1nkq7xa", every="12h"); rc.run(); rc.untrack("1nkq7xa")
-rc.tracked(); rc.posts(); rc.post("1nkq7xa"); rc.comments("1nkq7xa"); rc.stats_history("1nkq7xa")
+rc.track("1nkq7xa", every="12h")
+rc.run()
+rc.untrack("1nkq7xa")
+rc.tracked()
+rc.posts()
+rc.post("1nkq7xa")
+rc.comments("1nkq7xa")
+rc.stats_history("1nkq7xa")
 body, params, counts = rc.report_markdown("1nkq7xa", anonymise=True)
 path = rc.write_report("1nkq7xa", anonymise=True)
 body, params, counts = rc.digest_markdown(since_seconds=86400, anonymise=True)
 path = rc.write_digest()
-rc.resolve("https://www.reddit.com/r/OSINT/comments/1nkw3pz/x/")   # "1nkw3pz"
+rc.resolve("https://www.reddit.com/r/OSINT/comments/1nkw3pz/x/")  # "1nkw3pz"
 ```
 
 Network methods raise `ttw_reddit.client.CredentialsMissing` when no client was

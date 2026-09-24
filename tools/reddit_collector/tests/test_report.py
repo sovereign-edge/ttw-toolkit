@@ -81,7 +81,7 @@ def test_report_sections_and_counts(rc, clock, data_dir):
     assert counts["top comments shown"] == 10
     assert counts["claims to check"] >= 10 and counts["first-hand flags"] >= 5
     assert counts["distinct authors"] == 20
-    assert "—" not in body
+    assert chr(0x2014) not in body
     path = rc.write_report(CD)
     assert path == data_dir / "reports" / "reddit-collector" / (
         "2026-09-24_1nkq7xa-cnn-us-military-nearly-boarded-a-chinese.md"
@@ -133,7 +133,7 @@ def test_digest_defaults_to_anonymised_and_reports_window_changes(rc, clock, dat
     assert "..." in wide  # long bodies are snipped in the digest
     named, _, _ = rc.digest_markdown(since_seconds=6 * 86400, anonymise=False)
     assert "hull_down_" in named
-    assert "—" not in wide
+    assert chr(0x2014) not in wide
     path = rc.write_digest()
     assert path == data_dir / "reports" / "reddit-collector" / "2026-09-24_digest.md"
     assert rc.write_digest(anonymise=False).name == "2026-09-24_digest-named.md"
