@@ -595,6 +595,9 @@ class OfficialWatch:
             lang = rows[0]["lang"] or "?"
             body.append(f"### {name} ({lang}): {len(rows)} new")
             body.append("")
+            rows.sort(
+                key=lambda r: (r["published_at"] or r["first_seen_at"], r["id"]), reverse=True
+            )
             for r in rows:
                 flag = "" if r["status"] == "captured" else f" [{r['status']}]"
                 body.append(
