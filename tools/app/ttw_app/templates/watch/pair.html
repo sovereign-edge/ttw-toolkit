@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Pair check {{ result.pair_key }}, ttw-toolkit{% endblock %}
+{% block content %}
+<p class="muted"><a href="/watch">Official sources</a> / pair check</p>
+<h2>Edition gaps: {{ result.pair_key }}</h2>
+<p class="sub">Items present in one language edition with no counterpart in the other within 24 hours. Candidates for a closer look, not findings.</p>
+<p class="muted">{% if result.matched is defined %}{{ result.matched|length if result.matched is iterable and result.matched is not string else result.matched }} matched, {% endif %}{{ result.gaps|length }} gaps{% if result.pending is defined %}, {{ result.pending|length }} pending (too young to judge){% endif %}{% if result.unparsed is defined and result.unparsed %}, {{ result.unparsed|length }} titles not parsed{% endif %}{% if result.overlap is defined and result.overlap %}, overlap {{ result.overlap }}{% endif %}.</p>
+{% if result.pending is defined and result.pending %}
+<details><summary class="muted">Pending items</summary>
+<table><tr><th>First seen (UTC)</th><th>Edition</th><th>Item</th></tr>
+{% for g in result.pending %}<tr><td class="mono">{{ g.item.first_seen_at if g.item is defined else g.first_seen_at }}</td><td>{{ g.item.lang if g.item is defined else g.lang }}</td><td class="wrap">{{ g.item.title if g.item is defined else g.title }}</td></tr>{% endfor %}
+</table></details>
+{% endif %}
+{% if result.gaps %}
+<table><tr><th>First seen (UTC)</th><th>Edition</th><th>Item</th><th>Missing in</th><th>Reason</th></tr>
+{% for g in result.gaps %}<tr><td class="mono">{{ g.item.first_seen_at }}</td><td>{{ g.item.lang }}</td><td class="wrap"><a href="{{ g.item.url }}" target="_blank" rel="noopener">{{ g.item.title or g.item.url }}</a></td><td>{{ g.missing_in_lang }}</td><td class="wrap">{{ g.reason }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No gaps found.</p>{% endif %}
+{% endblock %}

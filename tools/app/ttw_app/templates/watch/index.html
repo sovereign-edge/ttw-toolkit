@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Official sources, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Official sources</h2>
+<p class="sub">Ministry, White House, Pentagon, State and Xinhua indexes polled for new items, with keyword alerts and language-edition gaps.</p>
+
+<div class="actions">
+  <form method="post" action="/watch/run" class="inline"><button>Run all enabled sources</button></form>
+  <form method="post" action="/watch/run" class="inline"><input type="hidden" name="force" value="1"><button class="quiet">Run now, ignoring intervals</button></form>
+  {% for p in pairs %}<a class="btn quiet" href="/watch/pair/{{ p }}">Pair check: {{ p }}</a>{% endfor %}
+  <form method="post" action="/watch/digest" class="inline row"><input type="text" name="since" value="24h" style="min-width:70px"><button class="quiet">Write digest</button></form>
+</div>
+
+<h3>Sources</h3>
+<table>
+<tr><th>Name</th><th>URL</th><th>Type</th><th>Lang</th><th>Pair</th><th>Every</th><th>State</th><th>Last run</th><th></th></tr>
+{% for s in sources %}
+<tr>
+<td>{{ s.name }}</td><td class="wrap"><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a></td>
+<td>{{ s.type }}</td><td>{{ s.lang }}</td><td>{{ s.pair_key or '' }}</td><td>{{ s.interval_seconds // 60 }}m</td>
+<td>{% if not s.enabled %}<span class="tag">disabled</span>{% elif s.verified %}<span class="tag ok">verified</span>{% else %}<span class="tag warn">unverified</span>{% endif %}
+{% if s.last_error %}<br><span class="muted wrap">{{ s.last_error }}</span>{% endif %}</td>
+<td class="mono">{{ s.last_run_at or '' }}{% if s.last_status %} ({{ s.last_status }}){% endif %}</td>
+<td>{% if s.enabled %}<form method="post" action="/watch/sources/{{ s.name }}/disable" class="inline"><button class="quiet small">disable</button></form>{% else %}<form method="post" action="/watch/sources/{{ s.name }}/enable" class="inline"><button class="quiet small">enable</button></form>{% endif %}
+<form method="post" action="/watch/run" class="inline"><input type="hidden" name="source" value="{{ s.name }}"><input type="hidden" name="force" value="1"><button class="quiet small">run</button></form></td>
+</tr>
+{% endfor %}
+</table>
+<details style="margin-top:10px"><summary class="muted">Add a source</summary>
+<form method="post" action="/watch/sources/add" class="row" style="margin-top:8px">
+  <div><label>Name</label><input type="text" name="name" required></div>
+  <div><label>URL</label><input type="url" name="url" class="wide" required></div>
+  <div><label>Type</label><select name="type"><option>html-index</option><option>rss</option><option>sitemap</option></select></div>
+  <div><label>Lang</label><select name="lang"><option>en</option><option>zh</option></select></div>
+  <div><label>Pair key</label><input type="text" name="pair_key" style="min-width:90px"></div>
+  <div><label>Item selector (CSS/XPath)</label><input type="text" name="selector"></div>
+  <div><label>Every</label><input type="text" name="every" value="30m" style="min-width:70px"></div>
+  <div><button class="quiet">Add</button></div>
+</form></details>
+
+<div class="two" style="margin-top:20px">
+<div>
+<h3 style="margin-top:0">Alert rules</h3>
+<table>
+{% for a in alerts %}<tr><td class="mono">{{ a.pattern }}</td><td>{{ a.lang }}</td><td><form method="post" action="/watch/alerts/{{ a.id }}/remove" class="inline"><button class="quiet small">remove</button></form></td></tr>
+{% else %}<tr><td class="muted">No rules yet.</td></tr>{% endfor %}
+</table>
+<form method="post" action="/watch/alerts/add" class="row" style="margin-top:8px">
+  <div><label>Keyword or /regex/</label><input type="text" name="pattern" required></div>
+  <div><label>Lang</label><select name="lang"><option>any</option><option>en</option><option>zh</option></select></div>
+  <div><button class="quiet">Add rule</button></div>
+</form>
+</div>
+<div>
+<h3 style="margin-top:0">Failures (last {{ since }})</h3>
+{% if failures %}<ul>{% for f in failures %}<li class="wrap"><strong>{{ f.name if 'name' in f.keys() else f.source }}</strong>: {{ f.last_error if 'last_error' in f.keys() else f.error }} <span class="muted mono">{{ f.last_run_at if 'last_run_at' in f.keys() else '' }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">None. A source that fails will be listed here so silence is never mistaken for no news.</p>{% endif %}
+</div>
+</div>
+
+<h3>Alert hits (last {{ since }})</h3>
+{% if hits %}
+<table><tr><th>First seen (UTC)</th><th>Rule</th><th>Item</th><th>Sentence</th></tr>
+{% for h in hits %}<tr><td class="mono">{{ h.first_seen_at if 'first_seen_at' in h.keys() else h.created_at }}</td><td class="mono">{{ h.pattern }}</td><td class="wrap"><a href="{{ h.url }}" target="_blank" rel="noopener">{{ h.title }}</a></td><td class="wrap">{{ h.sentence }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No alert hits in this window.</p>{% endif %}
+
+<h3>New items (last {{ since }})</h3>
+<form method="get" action="/watch" class="row"><div><label>Window</label><input type="text" name="since" value="{{ since }}" style="min-width:70px"></div><div><button class="quiet small">Filter</button></div></form>
+{% if items %}
+<table><tr><th>First seen (UTC)</th><th>Source</th><th>Lang</th><th>Title</th><th>Status</th></tr>
+{% for i in items %}<tr><td class="mono">{{ i.first_seen_at }}</td><td>{{ i.source }}</td><td>{{ i.lang }}</td><td class="wrap"><a href="{{ i.url }}" target="_blank" rel="noopener">{{ i.title or i.url }}</a></td><td>{{ i.status if i.status is not none else '' }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No items in this window.</p>{% endif %}
+{% endblock %}
