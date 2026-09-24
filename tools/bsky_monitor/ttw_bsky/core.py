@@ -82,6 +82,7 @@ class BskyMonitor:
         self._login = login or _login_with_atproto
         self._token: str | None = None
         self._auth_failed: str | None = None
+        self.last_errors: list[str] = []
 
     @property
     def fetcher(self) -> Fetcher:
@@ -429,6 +430,93 @@ class BskyMonitor:
         summary.new_posts = len(seen_new)
         summary.updated_posts = len(seen_old - seen_new)
         return summary
+
+    # snapshot ---------------------------------------------------------------------------
+
+    def snapshot(self, days: int = 7) -> int:
+        """Re-read engagement counts for stored posts created in the last `days` days.
+
+        Uses getPosts in batches of 25. Every post returned gets a new engagement row
+        at this snapshot time; earlier rows are never altered. Posts the AppView no
+        longer returns (deleted, or the author blocked the view) get no row.
+        Returns the number of engagement rows written.
+        """
+        now = self.now()
+        snapshot_at = iso_z(now)
+        since = iso_z(now - timedelta(days=days))
+        uris = [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT uri FROM bsky_posts WHERE created_at >= ? ORDER BY created_at", (since,)
+            )
+        ]
+        written = 0
+        for start in range(0, len(uris), GET_POSTS_BATCH):
+            batch = uris[start : start + GET_POSTS_BATCH]
+            call = self.call(
+                xrpc.GET_POSTS,
+                {"uris": batch},
+                note=f"getPosts snapshot batch {start // GET_POSTS_BATCH + 1}",
+            )
+            if call.data is None:
+                self.last_errors.append(call.error or "getPosts: no data")
+                continue
+            for view in call.data.get("posts") or []:
+                e = xrpc.engagement_of(view)
+                cur = self.conn.execute(
+                    """INSERT OR IGNORE INTO bsky_engagement(uri, snapshot_at, likes, reposts,
+                           replies, quotes, capture_id) VALUES (?,?,?,?,?,?,?)""",
+                    (
+                        view["uri"],
+                        snapshot_at,
+                        e["likes"],
+                        e["reposts"],
+                        e["replies"],
+                        e["quotes"],
+                        call.capture_id,
+                    ),
+                )
+                written += cur.rowcount
+            self.conn.commit()
+        return written
+
+    # thread -----------------------------------------------------------------------------
+
+    def thread(self, uri_or_url: str) -> ThreadSummary:
+        """Capture a whole thread (parents, the post, all replies) around one post."""
+        authority, rkey = xrpc.parse_post_ref(uri_or_url)
+        errors: list[str] = []
+        requests = 0
+        if not authority.startswith("did:"):
+            did, err = self.resolve_handle(authority)
+            requests += 1
+            if not did:
+                raise LookupError(f"cannot resolve {authority}: {err}")
+            authority = did
+        uri = xrpc.post_uri(authority, rkey)
+        call = self.call(
+            xrpc.POST_THREAD,
+            {"uri": uri, "depth": THREAD_DEPTH, "parentHeight": THREAD_DEPTH},
+            note=f"getPostThread {uri}",
+        )
+        requests += len(call.results)
+        if call.data is None:
+            raise LookupError(call.error or "getPostThread: no data")
+        node = call.data.get("thread") or {}
+        if node.get("$type") != "app.bsky.feed.defs#threadViewPost":
+            raise LookupError(f"thread not available: {node.get('$type', 'unknown')}")
+        snapshot_at = iso_z(self.now())
+        views = xrpc.thread_posts(call.data)
+        for view in views:
+            self._store_post(view, call.capture_id, snapshot_at)
+        self.conn.commit()
+        root = (node["post"].get("record", {}).get("reply") or {}).get("root") or {}
+        return ThreadSummary(
+            root_uri=root.get("uri") or node["post"]["uri"],
+            posts_stored=len(views),
+            requests=requests,
+            errors=errors,
+        )
 
 
 def _xrpc_error(result: FetchResult) -> str:
