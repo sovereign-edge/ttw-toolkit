@@ -11,10 +11,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ttw_bsky import TOOL, xrpc
-from ttw_core import paths, store
+from ttw_bsky import TOOL, digest, xrpc
+from ttw_core import paths, report, store
 from ttw_core.fetch import Fetcher, FetchResult, default_fetcher
-from ttw_core.timeutil import iso_z, utcnow
+from ttw_core.timeutil import format_interval, iso_z, utcnow
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -516,6 +516,133 @@ class BskyMonitor:
             posts_stored=len(views),
             requests=requests,
             errors=errors,
+        )
+
+    # reading -----------------------------------------------------------------------------
+
+    def posts(
+        self,
+        set_name: str | None = None,
+        since_seconds: int | None = None,
+        limit: int = 200,
+    ) -> list[sqlite3.Row]:
+        """Posts newest first, each with its latest engagement counts and matched terms.
+
+        A post belongs to a set when a term of the set matched it or a watched account
+        of the set wrote it. `terms` is the matched queries joined with newlines.
+        """
+        sql = """
+            SELECT p.*, e.likes, e.reposts, e.replies, e.quotes, e.snapshot_at AS engagement_at,
+                   (SELECT group_concat(query, char(10)) FROM (
+                        SELECT t.query FROM bsky_matches m
+                        JOIN bsky_watch_terms t ON t.id = m.term_id
+                        WHERE m.post_uri = p.uri {term_set} ORDER BY t.id)) AS terms
+            FROM bsky_posts p
+            LEFT JOIN bsky_engagement e ON e.id = (
+                SELECT id FROM bsky_engagement WHERE uri = p.uri
+                ORDER BY snapshot_at DESC, id DESC LIMIT 1)
+            WHERE 1 = 1
+        """
+        args: list[object] = []
+        term_set = ""
+        if set_name is not None:
+            term_set = "AND t.set_name = ?"
+            args.append(set_name)
+        sql = sql.format(term_set=term_set)
+        if since_seconds is not None:
+            sql += " AND p.created_at >= ?"
+            args.append(iso_z(self.now() - timedelta(seconds=since_seconds)))
+        if set_name is not None:
+            sql += """ AND (EXISTS (SELECT 1 FROM bsky_matches m JOIN bsky_watch_terms t
+                                    ON t.id = m.term_id
+                                    WHERE m.post_uri = p.uri AND t.set_name = ?)
+                        OR p.author_did IN (SELECT did FROM bsky_watch_accounts
+                                            WHERE set_name = ? AND did IS NOT NULL)
+                        OR p.author_handle IN (SELECT handle FROM bsky_watch_accounts
+                                               WHERE set_name = ?))"""
+            args += [set_name, set_name, set_name]
+        sql += " ORDER BY p.created_at DESC, p.uri LIMIT ?"
+        args.append(limit)
+        return self.conn.execute(sql, args).fetchall()
+
+    def movers(self, rows: list[sqlite3.Row]) -> list[dict]:
+        """Posts whose engagement rose most between their last two snapshots."""
+        out: list[dict] = []
+        for row in rows:
+            last_two = self.conn.execute(
+                """SELECT snapshot_at, likes, reposts, replies, quotes FROM bsky_engagement
+                   WHERE uri = ? ORDER BY snapshot_at DESC, id DESC LIMIT 2""",
+                (row["uri"],),
+            ).fetchall()
+            if len(last_two) < 2:
+                continue
+            latest, previous = last_two
+            delta = digest.total(latest) - digest.total(previous)
+            if delta <= 0:
+                continue
+            out.append(
+                {
+                    **dict(row),
+                    "likes": latest["likes"],
+                    "reposts": latest["reposts"],
+                    "replies": latest["replies"],
+                    "quotes": latest["quotes"],
+                    "delta": delta,
+                    "previous_total": digest.total(previous),
+                    "previous_at": previous["snapshot_at"],
+                }
+            )
+        out.sort(key=lambda m: (m["delta"], m["created_at"] or ""), reverse=True)
+        return out
+
+    def digest_markdown(
+        self, set_name: str | None = None, since_seconds: int = 86400
+    ) -> tuple[str, dict, dict]:
+        """Render the digest body. Returns (body, params, counts) like Archiver.report_markdown."""
+        end = self.now()
+        start = end - timedelta(seconds=since_seconds)
+        names = [set_name] if set_name is not None else self.sets()
+        sections: list[str] = []
+        n_posts = n_matched = n_movers = 0
+        for name in names:
+            terms = self._terms(name)
+            accounts = self._accounts(name)
+            rows = self.posts(name, since_seconds=since_seconds, limit=10_000)
+            movers = self.movers(rows)
+            n_posts += len(rows)
+            n_matched += sum(1 for r in rows if r["terms"])
+            n_movers += len(movers)
+            sections.append(digest.render_set(name, terms, accounts, rows, movers, start, end))
+        if not sections:
+            sections.append(
+                "No sets on the watchlist. Add terms with `ttw-bsky watchlist add-term`."
+            )
+        params = {
+            "set": set_name or "all sets",
+            "window": format_interval(since_seconds),
+            "window start": iso_z(start),
+            "window end": iso_z(end),
+        }
+        counts = {
+            "sets": len(names),
+            "posts in window": n_posts,
+            "posts matching a term": n_matched,
+            "movers": n_movers,
+        }
+        return "\n".join(sections), params, counts
+
+    def write_digest(self, set_name: str | None = None, since_seconds: int = 86400) -> Path:
+        body, params, counts = self.digest_markdown(set_name, since_seconds)
+        title = f"Bluesky digest: {set_name or 'all sets'}"
+        return report.write_report(
+            TOOL,
+            f"digest-{set_name or 'all'}",
+            title,
+            body,
+            params=params,
+            counts=counts,
+            run_at=self.now(),
+            data_dir=self.data_dir,
         )
 
 
