@@ -430,22 +430,56 @@ class Tracer:
                 summary.errors += 1
         return summary
 
+    def add_pickup(
+        self,
+        slug: str,
+        url: str,
+        first_seen_utc: str | None = None,
+        lang: str | None = None,
+        country: str | None = None,
+    ) -> sqlite3.Row:
+        """Register a pickup found by hand (provider 'manual'). Idempotent on URL; an
+        existing row keeps its provider and only gains the fields it was missing."""
+        case = self._require(slug)
+        if _url_key(url) == _url_key(case["origin_url"]):
+            raise ValueError("the origin URL cannot be a pickup of itself")
+        existing = self.conn.execute(
+            "SELECT * FROM trace_pickups WHERE case_id = ? AND url = ?", (case["id"], url)
+        ).fetchone()
+        if existing is None:
+            outlet = _url_key(url).split("/")[0]
+            wire, _ = is_wire(outlet=outlet)
+            self.conn.execute(
+                """INSERT INTO trace_pickups(case_id, url, outlet, lang, country, first_seen_utc,
+                                             source_provider, is_wire, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (
+                    case["id"],
+                    url,
+                    outlet,
+                    lang,
+                    country,
+                    first_seen_utc,
+                    "manual",
+                    int(wire),
+                    iso_z(self.now()),
+                ),
+            )
+        else:
+            self.conn.execute(
+                """UPDATE trace_pickups SET first_seen_utc = COALESCE(first_seen_utc, ?),
+                       lang = COALESCE(lang, ?), country = COALESCE(country, ?) WHERE id = ?""",
+                (first_seen_utc, lang, country, existing["id"]),
+            )
+        self.conn.commit()
+        return self.conn.execute(
+            "SELECT * FROM trace_pickups WHERE case_id = ? AND url = ?", (case["id"], url)
+        ).fetchone()
+
     def import_pickup(self, slug: str, url: str, file: Path) -> sqlite3.Row:
         """Enter a browser-saved copy of a pickup. Registers the pickup if it is unknown."""
         case = self._require(slug)
-        pickup = self.conn.execute(
-            "SELECT * FROM trace_pickups WHERE case_id = ? AND url = ?", (case["id"], url)
-        ).fetchone()
-        if pickup is None:
-            self.conn.execute(
-                """INSERT INTO trace_pickups(case_id, url, outlet, source_provider, created_at)
-                   VALUES (?,?,?,?,?)""",
-                (case["id"], url, _url_key(url).split("/")[0], "manual", iso_z(self.now())),
-            )
-            self.conn.commit()
-            pickup = self.conn.execute(
-                "SELECT * FROM trace_pickups WHERE case_id = ? AND url = ?", (case["id"], url)
-            ).fetchone()
+        pickup = self.add_pickup(slug, url)
         existing = self.arch.resolve(url)
         label = None if existing is not None and existing["label"] else case["slug"]
         outcome = self.arch.import_file(file, url, label=label)

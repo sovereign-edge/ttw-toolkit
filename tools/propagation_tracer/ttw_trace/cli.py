@@ -94,6 +94,29 @@ def capture(tracer: Tracer, slug: str, limit: int | None) -> None:
         click.echo(i)
 
 
+@main.command()
+@click.argument("slug")
+@click.argument("url")
+@click.option("--first-seen", default=None, help="When the pickup was first seen (ISO 8601 UTC).")
+@click.option("--lang", default=None, help="Language code, e.g. en, zh, zh-TW.")
+@click.option("--country", default=None)
+@click.pass_obj
+def add(
+    tracer: Tracer,
+    slug: str,
+    url: str,
+    first_seen: str | None,
+    lang: str | None,
+    country: str | None,
+) -> None:
+    """Register a pickup found by hand, so 'capture' fetches it like a search hit."""
+    try:
+        p = tracer.add_pickup(slug, url, first_seen_utc=first_seen, lang=lang, country=country)
+    except (LookupError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"pickup #{p['id']} {p['outlet']} ({p['source_provider']}) registered")
+
+
 @main.command("import")
 @click.argument("slug")
 @click.argument("url")

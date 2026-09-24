@@ -145,6 +145,22 @@ def test_import_pickup_for_blocked_site(tracer, case, tmp_path):
     assert len(tracer.pickups("ai-ship")) == 7
 
 
+def test_add_pickup_by_hand_is_captured_like_a_hit(tracer, case):
+    p = tracer.add_pickup("ai-ship", PICKUP_A, first_seen_utc="2026-09-18T20:00:00Z", lang="en")
+    assert p["source_provider"] == "manual" and p["outlet"] == "pickup-a.test"
+    again = tracer.add_pickup("ai-ship", PICKUP_A, country="United Kingdom")
+    assert again["id"] == p["id"] and again["country"] == "United Kingdom"
+    assert again["first_seen_utc"] == "2026-09-18T20:00:00Z"
+    with pytest.raises(ValueError):
+        tracer.add_pickup("ai-ship", ORIGIN)
+    s = tracer.capture("ai-ship")
+    assert s.captured == 1
+    # a later search hit for the same URL keeps the row and does not duplicate it
+    tracer.search("ai-ship", TERMS, ["en"])
+    rows = [r for r in tracer.pickups("ai-ship") if r["url"] == PICKUP_A]
+    assert len(rows) == 1 and rows[0]["source_provider"] == "manual"
+
+
 def test_build_ledger_counts_and_recurring_additions(tracer, case):
     tracer.search("ai-ship", TERMS, LANGS)
     tracer.capture("ai-ship")
