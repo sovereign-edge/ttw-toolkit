@@ -124,8 +124,17 @@ def test_edge_403_on_public_appview_falls_back_and_records_both(watched, routes,
     routes[search_url(TERM_WAR, base=xrpc.FALLBACK_APPVIEW)] = json_response(
         fx("search_almost_started_a_war.json")
     )
+    public_hits = []
+    for term, fixture in (
+        (TERM_SHIP, "search_ai_chinese_ship.json"),
+        (TERM_HOTLINE, "search_empty.json"),
+    ):
+        routes[search_url(term)] = lambda req: (public_hits.append(1), html_403())[1]
+        routes[search_url(term, base=xrpc.FALLBACK_APPVIEW)] = json_response(fx(fixture))
     s = watched.pull("ship-story", since_seconds=7 * 86400)
     assert s.errors == [] and s.new_posts == 5
+    assert public_hits == []  # searchPosts is routed to the fallback after the first refusal
+    assert s.requests == 2 + 2 + 2
     caps = watched.conn.execute(
         "SELECT * FROM captures WHERE note LIKE ? ORDER BY id", (f"searchPosts {TERM_WAR}%",)
     ).fetchall()
@@ -136,13 +145,34 @@ def test_edge_403_on_public_appview_falls_back_and_records_both(watched, routes,
     assert caps[1]["note"].endswith("page 1 (fallback appview)")
 
 
-def test_refusal_on_both_appviews_is_reported_not_raised(watched, routes):
+def test_refusal_on_both_appviews_is_retried_then_reported(data_dir, routes):
+    sleeps = []
+    mon = make_monitor(data_dir, routes, sleep=sleeps.append)
+    mon.add_term(TERM_WAR, "s")
+    mon.add_term(TERM_SHIP, "s")
     routes[search_url(TERM_WAR)] = html_403()
     routes[search_url(TERM_WAR, base=xrpc.FALLBACK_APPVIEW)] = html_403()
-    s = watched.pull("ship-story", since_seconds=7 * 86400)
+    routes[search_url(TERM_SHIP)] = html_403()
+    ship_calls = []
+    routes[search_url(TERM_SHIP, base=xrpc.FALLBACK_APPVIEW)] = lambda req: (
+        ship_calls.append(1),
+        json_response(fx("search_ai_chinese_ship.json")),
+    )[1]
+    s = mon.pull("s", since_seconds=7 * 86400)
     assert len(s.errors) == 1 and "api.bsky.app" in s.errors[0] and "403" in s.errors[0]
-    assert s.new_posts == 3  # the other term and the feeds still worked
-    assert s.requests == 6
+    assert s.new_posts == 1  # the other term still worked
+    # public 403, then three fallback attempts with 5 s and 15 s pauses; the second
+    # term skips the public edge because searchPosts is known to be refused there
+    assert sleeps == [5.0, 15.0]
+    assert s.requests == 4 + 1 and ship_calls == [1]
+    notes = [r[0] for r in mon.conn.execute("SELECT note FROM captures ORDER BY id")]
+    assert notes == [
+        f"searchPosts {TERM_WAR} page 1",
+        f"searchPosts {TERM_WAR} page 1 (fallback appview)",
+        f"searchPosts {TERM_WAR} page 1 (fallback appview) retry 1",
+        f"searchPosts {TERM_WAR} page 1 (fallback appview) retry 2",
+        f"searchPosts {TERM_SHIP} page 1 (fallback appview)",
+    ]
 
 
 def test_network_error_is_reported(watched, routes):

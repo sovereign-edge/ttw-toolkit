@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -25,6 +26,8 @@ FEED_PAGE = 100
 GET_POSTS_BATCH = 25
 MAX_PAGES = 20
 THREAD_DEPTH = 100
+# Pauses before retrying an edge refusal on the fallback host (seconds).
+EDGE_BACKOFF = (5.0, 15.0)
 
 
 @dataclass
@@ -70,6 +73,7 @@ class BskyMonitor:
         fallback_appview: str | None = None,
         pds: str | None = None,
         login: Callable[[str, str, str], str] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.data_dir = data_dir or paths.data_dir()
         self.conn = conn or store.connect(self.data_dir / "ttw.db")
@@ -83,6 +87,8 @@ class BskyMonitor:
         self._token: str | None = None
         self._auth_failed: str | None = None
         self.last_errors: list[str] = []
+        self._sleep = sleep
+        self._edge_refused: set[str] = set()
 
     @property
     def fetcher(self) -> Fetcher:
@@ -151,20 +157,29 @@ class BskyMonitor:
         answer was a CDN edge refusal (an HTML 401/403 rather than an XRPC error) or a
         network error; the PDS with the research session when the AppView demanded
         authentication and a session is configured. Each attempt is one capture.
+
+        Once a method has been refused at the public edge, later calls of that method
+        go straight to the fallback for the rest of the process. The fallback's own
+        edge refusals have proved transient, so they are retried after EDGE_BACKOFF
+        pauses before being reported.
         """
         label = note or method.rsplit(".", 1)[-1]
         out = CallResult(data=None, captures=[], results=[])
-        attempts: list[tuple[str, dict | None, str]] = [(self.appview, None, "")]
-        tried: set[str] = set()
+        if method in self._edge_refused and self.fallback_appview != self.appview:
+            attempts: list[tuple[str, dict | None, str]] = [
+                (self.fallback_appview, None, " (fallback appview)")
+            ]
+        else:
+            attempts = [(self.appview, None, "")]
+        tried: dict[str, int] = {}
         while attempts:
             base, headers, tag = attempts.pop(0)
-            if base in tried:
-                continue
-            tried.add(base)
+            tried[base] = tried.get(base, 0) + 1
             url = xrpc.xrpc_url(base, method, params)
             result = self.fetcher.get(url, check_robots=False, headers=headers)
             out.results.append(result)
-            out.captures.append(self._store_capture(result, f"{label}{tag}"))
+            suffix = f" retry {tried[base] - 1}" if tried[base] > 1 else ""
+            out.captures.append(self._store_capture(result, f"{label}{tag}{suffix}"))
             if result.ok:
                 try:
                     out.data = json.loads(result.body)
@@ -176,11 +191,16 @@ class BskyMonitor:
             host = urlsplit(base).netloc
             if xrpc.is_edge_refusal(result.status, result.content_type) or result.status is None:
                 out.error = f"{method} on {host}: {result.error or result.reason or result.status}"
-                if base != self.fallback_appview:
+                if base == self.appview and base != self.fallback_appview:
+                    if result.status is not None:
+                        self._edge_refused.add(method)
                     attempts.append((self.fallback_appview, None, " (fallback appview)"))
+                elif base == self.fallback_appview and tried[base] <= len(EDGE_BACKOFF):
+                    self._sleep(EDGE_BACKOFF[tried[base] - 1])
+                    attempts.append((base, headers, tag))
                 continue
             out.error = f"{method} on {host}: HTTP {result.status} {_xrpc_error(result)}"
-            if result.status in (401, 403) and base != self.pds:
+            if result.status in (401, 403) and base != self.pds and self.pds not in tried:
                 token = self._access_token()
                 if token:
                     attempts.append(
