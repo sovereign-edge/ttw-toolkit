@@ -49,6 +49,12 @@ def create_app() -> FastAPI:
         app.include_router(evidence.router)
     except ImportError:
         pass
+    try:
+        from ttw_app.routes import cite
+
+        app.include_router(cite.router)
+    except ImportError:
+        app.include_router(tools_pending.make_router("cite"))
     return app
 
 

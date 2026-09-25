@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}{{ case.slug }}, citations{% endblock %}
+{% macro cand_entry(k, parent_kind, parent_id) -%}
+{% set mine = by_cand.get(k.id, []) %}
+<strong>{{ k.outlet }}</strong> <span class="tag">gen {{ k.generation }}</span> <span class="mono muted">{{ k.first_seen_utc or 'first seen unknown' }}</span>
+{% for e in mine if e.target_kind == parent_kind and e.target_id == parent_id %}<span class="tag {{ {'link':'ok','headline':'ok','attribution':'ok','retell':'warn'}[e.kind] }}" title="{{ e.evidence }}">{{ e.kind }}</span> {% endfor %}
+{% if k.is_wire %}<span class="tag warn">wire</span>{% endif %}
+{% if k.id in groups %}<span class="tag">{{ groups[k.id].label }}</span>{% endif %}
+<a href="{{ k.url }}" target="_blank" rel="noopener" class="muted">open</a>{% if k.tracked_id %} <a href="/archiver/{{ k.tracked_id }}" class="muted">capture</a>{% endif %}
+<details style="margin:2px 0 4px"><summary class="muted" style="font-size:12px">evidence</summary>
+<ul style="margin:4px 0">{% for e in mine %}<li class="wrap" style="font-size:12px"><span class="tag">{{ e.kind }}</span> to {{ e.target_kind }} {{ e.target_id }} ({{ e.target_outlet }}), confidence {{ '%.1f'|format(e.confidence) }}: {{ e.evidence }}</li>{% endfor %}</ul></details>
+{%- endmacro %}
+{% macro children(parent_kind, parent_id, gen) -%}
+{% set rows = [] %}
+{% for k in generations.get(gen, []) if k.dup_of is none %}{% for e in by_cand.get(k.id, []) if e.target_kind == parent_kind and e.target_id == parent_id %}{% if rows.append(k) %}{% endif %}{% endfor %}{% endfor %}
+{% if rows %}<ul>{% for k in rows|unique(attribute='id') %}<li>{{ cand_entry(k, parent_kind, parent_id) }}{{ children('candidate', k.id, gen + 1) }}</li>{% endfor %}</ul>{% endif %}
+{%- endmacro %}
+{% block content %}
+<p class="muted"><a href="/cite">Citations</a> / {{ case.slug }}</p>
+<h2>{{ case.title }}</h2>
+<p class="sub">Slug {{ case.slug }}, created {{ case.created_at }}. Citation edges are confirmed from captured HTML and text; retellings without attribution are candidates for human verification, not findings.</p>
+
+<h3>Origins (generation 0)</h3>
+{% if origins %}
+<table><tr><th>#</th><th>Outlet</th><th>Headline</th><th>Published (UTC)</th><th>Capture</th><th>URL</th></tr>
+{% for o in origins %}<tr><td>{{ o.id }}</td><td>{{ o.outlet }}{% if o.outlet_aliases and o.outlet_aliases != '[]' %} <span class="muted" style="font-size:12px">{{ o.outlet_aliases }}</span>{% endif %}</td><td class="wrap">{{ o.headline or '' }}</td><td class="mono">{{ o.published_at or '' }}</td><td>{% if o.capture_id %}<a href="/archiver/{{ o.tracked_id }}">{{ o.capture_id }}</a>{% else %}<span class="tag bad">not captured</span>{% endif %}</td><td class="wrap"><a href="{{ o.url }}" target="_blank" rel="noopener">{{ o.url }}</a></td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No origins yet (the creation job may still be running).</p>{% endif %}
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Discover</h3>
+<form method="post" action="/cite/{{ case.slug }}/discover">
+  <div class="row">
+    <div><label>Days</label><input type="number" name="days" value="14" style="min-width:70px"></div>
+    <div><label>Languages</label><input type="text" name="langs" value="en" style="min-width:100px"></div>
+    <div><label>Outlinks depth</label><input type="number" name="outlinks_depth" value="1" style="min-width:70px"></div>
+  </div>
+  <div style="margin-top:8px">{% for name, ok, reason in providers %}<label style="display:inline-block;margin-right:12px"><input type="checkbox" name="providers" value="{{ name }}" {{ 'checked' if ok }} {{ 'disabled' if not ok }}> {{ name }}{% if not ok %} <span class="muted" style="font-size:12px">({{ reason }})</span>{% endif %}</label>{% endfor %}</div>
+  <div class="row" style="margin-top:8px"><div><button>Discover</button></div><div class="muted" style="font-size:12px">Runs as a job. Google, Bing and DuckDuckGo result pages are never scraped.</div></div>
+</form>
+<div class="actions" style="margin-top:12px">
+  <form method="post" action="/cite/{{ case.slug }}/capture" class="inline"><button>Capture candidates</button></form>
+  <form method="post" action="/cite/{{ case.slug }}/analyse" class="inline"><input type="hidden" name="min_relevance" value="3"><button>Analyse</button></form>
+  <form method="post" action="/cite/{{ case.slug }}/graph" class="inline"><button class="quiet">Write graph</button></form>
+  <form method="post" action="/cite/{{ case.slug }}/report" class="inline"><button class="quiet">Write report</button></form>
+</div>
+</div>
+<div class="card">
+<h3 style="margin-top:0">Add</h3>
+<form method="post" action="/cite/{{ case.slug }}/origin" enctype="multipart/form-data" class="row">
+  <div><label>Another origin URL</label><input type="url" name="url" class="wide" required></div>
+  <div><label>Outlet aliases (comma separated)</label><input type="text" name="aliases"></div>
+  <div><label>Saved copy</label><input type="file" name="file" accept=".html,.htm"></div>
+  <div><button class="quiet">Add origin</button></div>
+</form>
+<form method="post" action="/cite/{{ case.slug }}/add" class="row" style="margin-top:8px">
+  <div><label>Candidate URL found by hand</label><input type="url" name="url" class="wide" required></div>
+  <div><label>Note</label><input type="text" name="note" placeholder="where it was seen"></div>
+  <div><button class="quiet">Add candidate</button></div>
+</form>
+<form method="post" action="/cite/{{ case.slug }}/import" enctype="multipart/form-data" class="row" style="margin-top:8px">
+  <div><label>Import a refused candidate: URL</label><input type="url" name="url" class="wide" required></div>
+  <div><label>Saved HTML</label><input type="file" name="file" accept=".html,.htm" required></div>
+  <div><button class="quiet">Import</button></div>
+</form>
+</div>
+</div>
+
+<h3>Generation tree</h3>
+{% if generations %}
+<ul>
+{% for o in origins %}<li><strong>{{ o.outlet }}</strong> <span class="tag">gen 0</span> <span class="mono muted">{{ o.published_at or 'publish time unknown' }}</span> <a href="{{ o.url }}" target="_blank" rel="noopener" class="muted">open</a>{{ children('origin', o.id, 1) }}</li>{% endfor %}
+</ul>
+{% set orphans = candidates | selectattr('orphan') | list %}
+{% if orphans %}<p class="muted">Orphans (edges only to pages with no path to an origin): {% for k in orphans %}<span class="tag warn">{{ k.outlet }}</span> {% endfor %}</p>{% endif %}
+{% else %}<p class="muted">No confirmed citations yet. Discover, capture, then analyse.</p>{% endif %}
+
+<h3>Candidates ({{ candidates|length }})</h3>
+{% if candidates %}
+<table><tr><th>#</th><th>Outlet</th><th>Status</th><th class="num">Gen</th><th>Kinds</th><th class="num">Relevance</th><th>Provider</th><th>First seen (UTC)</th><th>URL</th><th>Capture</th></tr>
+{% for k in candidates %}<tr>
+<td>{{ k.id }}</td><td>{{ k.outlet }}{% if k.is_wire %} <span class="tag warn">wire</span>{% endif %}{% if k.dup_of %} <span class="muted" style="font-size:12px">copy of #{{ k.dup_of }}</span>{% endif %}</td>
+<td><span class="tag {{ {'captured':'ok','found':'','refused':'bad','error':'bad','excluded':'warn'}.get(k.status, '') }}">{{ k.status }}</span>{% if k.orphan %} <span class="tag warn">orphan</span>{% endif %}</td>
+<td class="num">{{ k.generation if k.generation is not none else '' }}</td>
+<td>{% for kind in (k.kinds or '').split(',') if kind %}<span class="tag {{ 'warn' if kind == 'retell' else 'ok' }}">{{ kind }}</span> {% endfor %}</td>
+<td class="num">{% if k.relevance_shared is not none %}{{ k.relevance_shared }} {% if k.relevant %}<span class="tag ok">yes</span>{% else %}<span class="tag warn">no</span>{% endif %}{% endif %}</td>
+<td class="wrap" style="font-size:12px" title="{{ k.discovery_query or '' }}">{{ k.source_provider }}</td>
+<td class="mono">{{ k.first_seen_utc or '' }}</td>
+<td class="wrap"><a href="{{ k.url }}" target="_blank" rel="noopener">{{ k.url }}</a></td>
+<td>{% if k.tracked_id %}<a href="/archiver/{{ k.tracked_id }}">{{ k.capture_id or 'archiver' }}</a>{% endif %}</td>
+</tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No candidates yet. Run discover.</p>{% endif %}
+
+{% if excluded %}
+<details style="margin-top:10px"><summary class="muted">Excluded ({{ excluded|length }}): captured pages that cite or retell nothing tracked here</summary>
+<table><tr><th>#</th><th>Outlet</th><th>Reason</th><th>URL</th></tr>
+{% for k in excluded %}<tr><td>{{ k.id }}</td><td>{{ k.outlet }}</td><td class="wrap" style="font-size:12px">{{ k.exclude_reason }}</td><td class="wrap"><a href="{{ k.url }}" target="_blank" rel="noopener">{{ k.url }}</a></td></tr>{% endfor %}
+</table></details>
+{% endif %}
+{% if refused %}
+<details style="margin-top:10px"><summary class="muted">Refused or errored ({{ refused|length }}); import a saved copy above</summary>
+<ul>{% for k in refused %}<li class="wrap">{{ k.outlet }} ({{ k.status }}): {{ k.capture_note or '' }} <a href="{{ k.url }}" target="_blank" rel="noopener">{{ k.url }}</a></li>{% endfor %}</ul></details>
+{% endif %}
+{% if searches %}
+<details style="margin-top:10px"><summary class="muted">Search log (last {{ searches|length }})</summary>
+<table><tr><th>Ran at (UTC)</th><th>Provider</th><th>Request</th><th class="num">Hits</th><th>Capture</th><th>Error</th></tr>
+{% for s in searches %}<tr><td class="mono">{{ s.ran_at }}</td><td>{{ s.provider }}</td><td class="wrap" style="font-size:12px">{{ s.query }}</td><td class="num">{{ s.hits if s.hits is not none else '' }}</td><td>{{ s.capture_id or '' }}</td><td class="wrap" style="font-size:12px">{{ s.error or '' }}</td></tr>{% endfor %}
+</table></details>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Citations, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Citation and retelling tracer</h2>
+<p class="sub">One or more origin articles, the pages that cite or retell them, and the chain of who cites whom. Citation edges are confirmed from captured HTML and text; retellings without attribution are candidates for human verification, not findings.</p>
+<div class="card">
+<form method="post" action="/cite/new" enctype="multipart/form-data">
+  <div class="row">
+    <div><label>Slug</label><input type="text" name="slug" placeholder="ai-ship-cite" required></div>
+    <div><label>Title</label><input type="text" name="title" class="wide" required></div>
+    <div><label>Saved copy of the first origin (only if the site refuses fetches)</label><input type="file" name="file" accept=".html,.htm"></div>
+  </div>
+  <label style="margin-top:8px">Origin URLs, one per line</label>
+  <textarea name="origins" rows="3" style="width:100%" required></textarea>
+  <div class="row" style="margin-top:8px"><div><button>New case</button></div><div class="muted" style="font-size:12px">Runs as a job: each origin is captured through the archiver and its outlet, headline and publish time are extracted.</div></div>
+</form>
+</div>
+<p class="muted">Providers: {% for name, ok, reason in providers %}<span class="tag {{ 'ok' if ok else '' }}">{{ name }}{% if not ok %}: {{ reason }}{% endif %}</span> {% endfor %} <span class="tag">outlinks</span></p>
+{% if cases %}
+<table><tr><th>Slug</th><th>Title</th><th class="num">Origins</th><th class="num">Candidates</th><th class="num">Confirmed</th><th class="num">Max gen</th><th>Created (UTC)</th></tr>
+{% for c in cases %}<tr><td><a href="/cite/{{ c.slug }}">{{ c.slug }}</a></td><td class="wrap">{{ c.title }}</td><td class="num">{{ c.n_origins }}</td><td class="num">{{ c.n_candidates }}</td><td class="num">{{ c.n_confirmed }}</td><td class="num">{{ c.max_generation or 0 }}</td><td class="mono">{{ c.created_at }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No cases yet.</p>{% endif %}
+{% endblock %}
