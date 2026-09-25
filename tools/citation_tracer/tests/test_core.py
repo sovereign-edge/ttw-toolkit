@@ -248,7 +248,7 @@ def test_full_flow_single_origin(tracer, data_dir):
     path = tracer.write_report("ai-ship-cite")
     text = path.read_text(encoding="utf-8")
     assert text.startswith("# Citation trace: Who cited CNN") and "confirmed by attribution" in text
-    assert "—" not in text and "—" not in md
+    assert chr(0x2014) not in text and chr(0x2014) not in md
     assert tracer.cases()[0]["n_confirmed"] == 9 and tracer.cases()[0]["max_generation"] == 2
 
 

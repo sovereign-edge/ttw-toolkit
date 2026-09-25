@@ -206,7 +206,9 @@ def attribution_phrases(names: list[str]) -> list[str]:
         n = n.strip()
         if len(n) < 3:
             continue
-        if has_cjk(n):
+        if n.endswith(("报道", "報道", "报导", "報導")):
+            out.append(n)  # an alias that already is the attribution form
+        elif has_cjk(n):
             out += [f"据{n}", f"{n}报道", f"{n}報道"]
         else:
             out += [f"according to {n}", f"{n} reported", f"{n} reports", f"citing {n}"]

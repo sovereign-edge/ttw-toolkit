@@ -138,6 +138,8 @@ def test_headline_and_published_extraction():
     )
     assert extract_published(raw) == "2026-09-19T00:07:39Z"
     assert extract_headline(b"<html><body>x</body></html>", "First line\nsecond") == "First line"
+    og = b'<html><head><meta property="og:title" content="Exclusive: close call, sources say | CNN Politics"></head></html>'
+    assert extract_headline(og, "") == "Exclusive: close call, sources say"
     assert extract_headline(None, "") is None and extract_published(None) is None
     assert (
         extract_published(b'<html><script>{"datePublished":"2026-09-20T01:02:03Z"}</script></html>')

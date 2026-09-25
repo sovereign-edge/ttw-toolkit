@@ -88,7 +88,8 @@ EDGE_COLUMNS = [
     "confidence",
     "evidence",
 ]
-_TITLE_SUFFIX = re.compile(r"\s+[|–—-]\s+[^|–—-]{1,40}$")
+_DASHES = chr(0x2013) + chr(0x2014)  # en and em dash, kept out of the source as literals
+_TITLE_SUFFIX = re.compile(r"\s+[|" + _DASHES + r"-]\s+[^|" + _DASHES + r"-]{1,40}$")
 
 
 class OriginRefused(RuntimeError):
@@ -150,13 +151,11 @@ def extract_headline(raw_html: bytes | str | None, text: str) -> str | None:
     """og:title, else <title> without a trailing ' | Site' segment, else the first line."""
     tree = parse_html(raw_html) if raw_html else None
     if tree is not None:
-        og = tree.xpath('//meta[@property="og:title"]/@content')
-        if og and str(og[0]).strip():
-            return " ".join(str(og[0]).split())
-        t = tree.xpath("//title/text()")
-        if t and str(t[0]).strip():
-            title = " ".join(str(t[0]).split())
-            return _TITLE_SUFFIX.sub("", title) or title
+        for xp in ('//meta[@property="og:title"]/@content', "//title/text()"):
+            vals = tree.xpath(xp)
+            if vals and str(vals[0]).strip():
+                title = " ".join(str(vals[0]).split())
+                return _TITLE_SUFFIX.sub("", title) or title
     for line in (text or "").splitlines():
         if line.strip():
             return line.strip()[:200]
@@ -342,6 +341,14 @@ class CitationTracer:
                 )
                 self.conn.commit()
             if existing["capture_id"] is not None and import_file is None:
+                # no re-fetch: refresh the headline and publish time from the stored capture
+                cap = store.get_capture(self.conn, existing["capture_id"])
+                raw, text = self._read_raw(cap), self._read_text(cap)
+                self.conn.execute(
+                    "UPDATE cite_origins SET headline = ?, published_at = ? WHERE id = ?",
+                    (extract_headline(raw, text), extract_published(raw), existing["id"]),
+                )
+                self.conn.commit()
                 return self._origin_by_norm(case["id"], url_norm)
         # the same page may already be a candidate of this case; an origin wins
         self.conn.execute(

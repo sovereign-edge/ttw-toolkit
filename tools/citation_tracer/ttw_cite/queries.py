@@ -10,7 +10,18 @@ GDELT_MAX_CHARS = 200
 GDELT_MIN_WORD = 3
 FRAGMENT_WORDS = 8
 
-_SPLIT = re.compile(r"[\s:;,.!?()\[\]\"“”'‘’|/–—]+|\s-\s")
+_DASHES = chr(0x2013) + chr(0x2014)  # en and em dash, kept out of the source as literals
+_SPLIT = re.compile(r"[\s:;,.!?()\[\]\"“”'‘’|/" + _DASHES + r"]+|\s-\s")
+# Kicker labels that are not part of the story: "Exclusive: ...", "Analysis | ...".
+_KICKER = re.compile(
+    r"^\s*(?:exclusive|breaking|analysis|opinion|explainer|live|watch|video|update|updated)"
+    r"\s*[:|" + _DASHES + r"-]\s*",
+    re.IGNORECASE,
+)
+
+
+def strip_kicker(headline: str) -> str:
+    return _KICKER.sub("", headline or "", count=1).strip()
 
 
 def _runs(headline: str) -> list[list[str]]:
@@ -32,7 +43,8 @@ def _runs(headline: str) -> list[list[str]]:
 def headline_query(headline: str, max_chars: int = GDELT_MAX_CHARS) -> str | None:
     """The headline as quoted phrases for GDELT. Words shorter than three characters
     split the headline into separate phrases; single leftover words are kept bare."""
-    if not headline or not headline.strip():
+    headline = strip_kicker(headline)
+    if not headline:
         return None
     if has_cjk(headline):
         phrase = re.sub(r"\s+", "", headline.strip())
@@ -83,7 +95,7 @@ def headline_fragment(headline: str, words: int = FRAGMENT_WORDS) -> str:
     """The first few words of the headline for a web search engine."""
     if has_cjk(headline):
         return headline.strip()[: words * 3]
-    toks = [t for t in re.split(r"\s+", headline.strip()) if t]
+    toks = [t for t in re.split(r"\s+", strip_kicker(headline)) if t]
     return " ".join(toks[:words]).strip(" :,-")
 
 
