@@ -777,3 +777,200 @@ def story_report(slug: str) -> str:
         + "\n\n"
         + _report_link(path)
     )
+
+
+# citation tracer -------------------------------------------------------------------
+
+
+def _cite():
+    from ttw_cite.core import CitationTracer
+
+    return CitationTracer(conn=_conn(), data_dir=paths.data_dir())
+
+
+def cite_cases() -> str:
+    rows = _cite().cases()
+    if not rows:
+        return "No citation cases."
+    return _table(
+        ["slug", "title", "origins", "candidates", "confirmed", "max generation", "created (UTC)"],
+        [
+            [
+                r["slug"],
+                r["title"],
+                r["n_origins"],
+                r["n_candidates"],
+                r["n_confirmed"],
+                r["max_generation"] or 0,
+                r["created_at"],
+            ]
+            for r in rows
+        ],
+    )
+
+
+def _origin_lines(t, slug: str) -> list[str]:
+    return [
+        f"origin #{o['id']} {o['outlet']}: capture {o['capture_id'] or 'none'}, headline {o['headline']!r}, published {o['published_at'] or 'unknown'}"
+        for o in t.origins(slug)
+    ]
+
+
+def cite_new(slug: str, title: str, origins: str, import_file: str | None = None) -> str:
+    from ttw_cite.core import OriginRefused
+
+    t = _cite()
+    try:
+        case = t.new_case(
+            slug, title, _lines(origins), import_file=Path(import_file) if import_file else None
+        )
+    except OriginRefused as exc:
+        return f"Origin refused automated fetch: {exc.url}. {exc.instruction}"
+    except ValueError as exc:
+        return str(exc)
+    return "\n".join([f"Case #{case['id']} {slug}: {case['title']}", *_origin_lines(t, slug)])
+
+
+def cite_add_origin(slug: str, url: str, outlet_aliases: str | None = None) -> str:
+    from ttw_cite.core import OriginRefused
+
+    t = _cite()
+    aliases = [a.strip() for a in (outlet_aliases or "").split(",") if a.strip()]
+    try:
+        o = t.add_origin(slug, url, outlet_aliases=aliases)
+    except OriginRefused as exc:
+        return f"Origin refused automated fetch: {exc.url}. {exc.instruction}"
+    except (LookupError, ValueError) as exc:
+        return str(exc)
+    return f"Origin #{o['id']} {o['outlet']}: capture {o['capture_id']}, headline {o['headline']!r}"
+
+
+def cite_add(slug: str, url: str, note: str | None = None) -> str:
+    try:
+        k = _cite().add_candidate(slug, url, note=note)
+    except (LookupError, ValueError) as exc:
+        return str(exc)
+    return f"Candidate #{k['id']} {k['outlet']} ({k['source_provider']}) registered: {k['url']}"
+
+
+def cite_discover(
+    slug: str,
+    days: int = 14,
+    langs: str = "en",
+    providers: str = "gdelt,local,brave,google_cse",
+    outlinks_depth: int = 1,
+) -> str:
+    lang_list = [x.strip() for x in langs.split(",") if x.strip()] or ["en"]
+    provider_list = [x.strip() for x in providers.split(",") if x.strip()]
+    try:
+        s = _cite().discover(
+            slug, days=days, langs=lang_list, providers=provider_list, outlinks_depth=outlinks_depth
+        )
+    except LookupError as exc:
+        return str(exc)
+    lines = [f"{s.candidates_found} candidates found, {s.new} new, {s.searches} searches recorded"]
+    lines += [f"{name}: {n}" for name, n in s.per_provider.items()]
+    lines += [f"error: {e}" for e in s.errors]
+    return "\n".join(lines)
+
+
+def cite_capture(slug: str, limit: int | None = None) -> str:
+    try:
+        s = _cite().capture(slug, limit=limit)
+    except LookupError as exc:
+        return str(exc)
+    lines = [f"{s.captured} captured, {s.refused} refused, {s.errors} errors, {s.skipped} skipped."]
+    lines += s.instructions
+    return "\n".join(lines)
+
+
+def cite_analyse(slug: str, min_relevance: int = 3) -> str:
+    from ttw_cite.core import DISCLAIMER
+
+    try:
+        s = _cite().analyse(slug, min_relevance=min_relevance)
+    except LookupError as exc:
+        return str(exc)
+    lines = [
+        DISCLAIMER,
+        f"{s.analysed} analysed: {s.linked} link, {s.headline} headline, {s.attributed} attribution, "
+        f"{s.retold} retell; {s.excluded} excluded, {s.orphans} orphans, {s.duplicate_groups} duplicate groups, "
+        f"max generation {s.max_generation}.",
+    ]
+    if s.story_slug:
+        lines.append(
+            f"Story {s.story_slug}: {s.story_links} new auto links (origins and confirmed citers as tracked URLs)."
+        )
+    return "\n".join(lines)
+
+
+def cite_show(slug: str) -> str:
+    t = _cite()
+    case = t.case(slug)
+    if case is None:
+        return f"No citation case {slug!r}. Use cite_cases to see what exists."
+    lines = [f"# {case['title']}", "", f"slug {case['slug']}, created {case['created_at']}", ""]
+    lines += _origin_lines(t, slug)
+    cands = t.candidates(slug)
+    if not cands:
+        lines += ["", "No candidates yet. Run cite_discover."]
+        return "\n".join(lines)
+    lines += [
+        "",
+        _table(
+            [
+                "id",
+                "outlet",
+                "status",
+                "gen",
+                "kinds",
+                "relevance",
+                "wire",
+                "provider",
+                "first seen (UTC)",
+                "url",
+            ],
+            [
+                [
+                    k["id"],
+                    k["outlet"],
+                    k["status"] + (" (orphan)" if k["orphan"] else ""),
+                    "" if k["generation"] is None else k["generation"],
+                    k["kinds"] or "",
+                    "" if k["relevance_shared"] is None else k["relevance_shared"],
+                    "yes" if k["is_wire"] else "",
+                    k["source_provider"],
+                    k["first_seen_utc"] or "",
+                    k["url"],
+                ]
+                for k in cands
+            ],
+        ),
+    ]
+    excluded = [k for k in cands if k["status"] == "excluded"]
+    if excluded:
+        lines += ["", "Excluded:"] + [f"- {k['outlet']}: {k['exclude_reason']}" for k in excluded]
+    return "\n".join(lines)
+
+
+def cite_graph(slug: str) -> str:
+    t = _cite()
+    try:
+        md, csv_path = t.write_graph(slug)
+    except LookupError as exc:
+        return str(exc)
+    return t.graph_markdown(slug) + f"\n\nWritten to {md} and {csv_path}"
+
+
+def cite_report(slug: str) -> str:
+    t = _cite()
+    try:
+        body, params, counts = t.report_markdown(slug)
+        path = t.write_report(slug)
+    except LookupError as exc:
+        return str(exc)
+    return (
+        _md_with_header(body, params, counts, f"Citation trace: {params['title']}")
+        + "\n\n"
+        + _report_link(path)
+    )

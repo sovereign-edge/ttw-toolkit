@@ -21,8 +21,10 @@ Tools are grouped by prefix: archive_ (was a page edited?), bsky_ (Bluesky monit
 watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
 credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
 mutation ledger; candidates for human verification, not findings), search/story_ (full-text
-search across everything and story objects linking items across tools), evidence_ (WARC
-records, daily manifests, trusted timestamps, verifiable export bundles), reports_/report_.
+search across everything and story objects linking items across tools), cite_ (who cites an
+origin article: citation edges confirmed from captured HTML, generations, retellings as
+candidates for human verification), evidence_ (WARC records, daily manifests, trusted
+timestamps, verifiable export bundles), reports_/report_.
 Network tools can take from seconds to minutes because of the per-host rate limiter."""
 
 # (function, description). Order is the order shown to the model.
@@ -174,6 +176,37 @@ TOOLS: list[tuple[Callable, str]] = [
         tools.story_report,
         "Full Markdown story report: timeline, per-tool sections and the reports linked. Also written to reports.",
     ),
+    (tools.cite_cases, "List citation tracer cases with origin, candidate and confirmed counts."),
+    (
+        tools.cite_new,
+        "Start a citation case: a slug, a title and one or more origin URLs (one per line); each origin is captured through the archiver and its outlet, headline and publish time extracted. import_file gives a saved copy of the first origin if the site refuses fetches.",
+    ),
+    (
+        tools.cite_add_origin,
+        "Add another origin to a citation case (multi-origin stories), with optional comma separated outlet aliases for the attribution matcher.",
+    ),
+    (tools.cite_add, "Register a candidate page found by hand for a citation case."),
+    (
+        tools.cite_discover,
+        "Find candidate pages that may cite the origins: GDELT and the local database by default, Brave and Google CSE when keys are set, then the outbound links of confirmed citers up to outlinks_depth; every search is recorded.",
+    ),
+    (
+        tools.cite_capture,
+        "Capture every found candidate through the archiver (existing captures are reused, refusals recorded with import instructions).",
+    ),
+    (
+        tools.cite_analyse,
+        "Confirm citations from captured HTML and text (link, headline, attribution, retell), build edges, generations, duplicate groups, and link origins and citers into a story of the same slug. Retellings are candidates for human verification, not findings.",
+    ),
+    (
+        tools.cite_show,
+        "Show a citation case: origins, candidates with status, generation, edge kinds and exclusions.",
+    ),
+    (
+        tools.cite_graph,
+        "Markdown generation tree, edge table and Mermaid source for a citation case; edges.csv written alongside.",
+    ),
+    (tools.cite_report, "Full Markdown citation report for a case. Also written to reports."),
 ]
 
 

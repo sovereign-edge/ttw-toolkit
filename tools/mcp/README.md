@@ -2,7 +2,7 @@
 
 A local MCP server that connects the toolkit to the Claude desktop app (and to any
 other MCP client). Claude can then archive a page, diff it, pull Bluesky, poll the
-official sources, search Reddit, trace a story and read every report, in a normal
+official sources, search Reddit, trace a story, trace who cited an article and read every report, in a normal
 chat, with the same evidence discipline as the command line tools.
 
 The server speaks MCP over stdio. It never opens a network port, and all data stays
@@ -26,7 +26,7 @@ quit and reopen Claude:
 ```
 
 After the restart, the connector appears under Settings, Connectors (or the tools
-menu in a chat) as "ttw-toolkit" with 58 tools. Ask things like "was the CNN AI ship
+menu in a chat) as "ttw-toolkit" with 68 tools. Ask things like "was the CNN AI ship
 article edited after publication?", "pull the ship-story set from Bluesky for the last
 day and give me the digest", or "run the official sources and tell me if anything
 matched".
@@ -47,6 +47,7 @@ above. Never use the publication's own accounts.
 | reddit_ | `status`, `search`, `thread`, `track`, `run`, `report`, `digest` (all accept `fixtures=true` for sample data) |
 | trace_ | `cases`, `new`, `search`, `add_pickup`, `capture`, `ledger`, `timeline`, `report` |
 | search, story_ | `search`, `search_index`, `story_new`, `story_link`, `story_auto_link`, `story_show`, `story_list`, `story_timeline`, `story_report` |
+| cite_ | `cases`, `new`, `add_origin`, `add`, `discover`, `capture`, `analyse`, `show`, `graph`, `report` |
 | evidence_ | `status`, `warc_sync`, `warc_verify`, `manifest`, `timestamp`, `verify`, `export` |
 
 Every tool returns Markdown or plain text, never JSON. Report and digest tools also
