@@ -15,6 +15,7 @@ ttw-toolkit/
   tools/reddit_collector/   tool 3: Reddit thread and search collector (ttw-reddit)
   tools/official_watch/     tool 4: official source watcher (ttw-watch)
   tools/propagation_tracer/ tool 5: story propagation tracer (ttw-trace)
+  tools/citation_tracer/    tool 6: citation and retelling tracer, who cites whom (ttw-cite)
   tools/story/              cross-tool full-text search and stories (ttw-search, ttw-story)
   tools/evidence/           WARC, manifests, trusted timestamps, export bundles (ttw-evidence)
   tools/app/                local web app over all of the above (ttw-app)
@@ -78,6 +79,7 @@ uv run ruff check .
 | [official-watch](tools/official_watch/README.md) | `ttw-watch` | built |
 | [reddit-collector](tools/reddit_collector/README.md) | `ttw-reddit` | built (live use needs research credentials) |
 | [propagation-tracer](tools/propagation_tracer/README.md) | `ttw-trace` | built |
+| [citation-tracer](tools/citation_tracer/README.md) | `ttw-cite` | built |
 | [story](tools/story/README.md) | `ttw-search`, `ttw-story` | built |
 | [evidence](tools/evidence/README.md) | `ttw-evidence` | built |
 | [app](tools/app/README.md) | `ttw-app` | built |
