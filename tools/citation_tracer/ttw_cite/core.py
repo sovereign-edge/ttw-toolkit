@@ -49,7 +49,7 @@ from ttw_cite.providers.gdelt import GdeltProvider
 from ttw_cite.providers.google_cse import GoogleCseProvider
 from ttw_cite.providers.local import LocalProvider
 from ttw_cite.providers.outlinks import extract_outlinks
-from ttw_cite.urls import bare_key, domain_of, is_social, normalise
+from ttw_cite.urls import bare_key, domain_of, is_social, normalise, same_page
 from ttw_core import paths, report, store
 from ttw_core.fetch import Fetcher, FetchResult, RateLimiter
 from ttw_core.timeutil import iso_z, utcnow
@@ -493,7 +493,7 @@ class CitationTracer:
         url_norm = normalise(c.url)
         if not url_norm or is_social(c.url):
             return False
-        if self._origin_by_norm(case["id"], url_norm) is not None:
+        if self._is_origin_page(case["id"], c.url):
             return False
         existing = self._candidate_by_norm(case["id"], url_norm)
         if existing is None:
@@ -537,6 +537,13 @@ class CitationTracer:
         self.conn.commit()
         return False
 
+    def _is_origin_page(self, case_id: int, url: str) -> bool:
+        """An origin, or the same article under another subdomain or query string."""
+        rows = self.conn.execute(
+            "SELECT url FROM cite_origins WHERE case_id = ?", (case_id,)
+        ).fetchall()
+        return any(same_page(url, o["url"]) for o in rows)
+
     def add_candidate(self, slug: str, url: str, note: str | None = None) -> sqlite3.Row:
         """Register a candidate found by hand (provider 'manual'). Idempotent on URL."""
         case = self._require(slug)
@@ -544,7 +551,7 @@ class CitationTracer:
         url_norm = normalise(url)
         if not url.startswith(("http://", "https://")) or not url_norm:
             raise ValueError(f"not an http(s) URL: {url}")
-        if self._origin_by_norm(case["id"], url_norm) is not None:
+        if self._is_origin_page(case["id"], url):
             raise ValueError("that URL is an origin of this case")
         created = self._add_candidate(
             case,

@@ -70,7 +70,7 @@ TRACKING_PARAMS = {
     "ns_linkname",
     "ns_fee",
 }
-HOST_PREFIXES = ("www.", "m.", "amp.", "mobile.", "www2.")
+HOST_PREFIXES = ("www.", "m.", "amp.", "mobile.", "www2.", "edition.", "lite.")
 ARCHIVE_HOSTS = {"archive.ph", "archive.today", "archive.is", "archive.li", "archive.vn"}
 SOCIAL_DOMAINS = {
     "twitter.com",
@@ -194,6 +194,15 @@ def is_social(url: str) -> bool:
 
 def same_site(a: str, b: str) -> bool:
     return registered_domain(a) == registered_domain(b)
+
+
+def same_page(a: str, b: str) -> bool:
+    """The same article on the same site under another subdomain or query string:
+    cnn.com/x, edition.cnn.com/x and cnn.com/x?cid=ios_app are one page."""
+    pa, pb = urlsplit(normalise(a)), urlsplit(normalise(b))
+    if not pa.path.strip("/") or not pb.path.strip("/"):
+        return normalise(a) == normalise(b)
+    return registered_domain(a) == registered_domain(b) and pa.path == pb.path
 
 
 _SECOND_LEVEL = {"co", "com", "org", "net", "gov", "edu", "ac", "or", "ne", "go"}

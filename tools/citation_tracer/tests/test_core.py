@@ -131,6 +131,8 @@ def test_add_origin_aliases_and_candidate_promotion(tracer):
     assert json.loads(o["outlet_aliases"]) == ["Giz", "Gizmodo Daily", "GZ"]
     with pytest.raises(ValueError):
         tracer.add_candidate("c", ORIGIN)
+    with pytest.raises(ValueError):  # the same article under another subdomain or query
+        tracer.add_candidate("c", ORIGIN.replace("www.", "edition.") + "?cid=ios_app")
     with pytest.raises(ValueError):
         tracer.add_candidate("c", "not a url")
     k = tracer.add_candidate("c", PICKUP_A, note="hand")

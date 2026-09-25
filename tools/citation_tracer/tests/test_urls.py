@@ -8,6 +8,7 @@ from ttw_cite.urls import (
     is_social,
     normalise,
     registered_domain,
+    same_page,
     same_site,
     unwrap_archive,
     urls_in_text,
@@ -31,6 +32,8 @@ CNN_N = "https://cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-c
         CNN + "/amp",
         CNN + "/amp/",
         "https://m.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship?",
+        "https://edition.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship",
+        "https://lite.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship",
         "https://web.archive.org/web/20260919000000/" + CNN,
         "https://web.archive.org/web/20260919000000id_/" + CNN,
         "https://web.archive.org/web/*/" + CNN,
@@ -66,7 +69,7 @@ def test_bare_key_domain_and_social():
         bare_key(CNN) == "cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship"
     )
     assert domain_of(CNN) == "cnn.com"
-    assert domain_of("https://edition.cnn.com/x") == "edition.cnn.com"
+    assert domain_of("https://edition.cnn.com/x") == "cnn.com"
     assert registered_domain("https://edition.cnn.com/x") == "cnn.com"
     assert registered_domain("https://news.bbc.co.uk/x") == "bbc.co.uk"
     assert registered_domain("https://abcnews.go.com/x") == "abcnews.go.com"
@@ -77,6 +80,23 @@ def test_bare_key_domain_and_social():
     assert is_social("https://www.facebook.com/sharer/sharer.php?u=x")
     assert is_social("https://bsky.app/profile/a/post/b")
     assert not is_social("https://cnn.com/2026")
+
+
+def test_same_page_across_subdomains_and_query_strings():
+    assert same_page(
+        CNN,
+        "https://edition.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship?cid=ios_app",
+    )
+    assert same_page(
+        CNN, "https://lite.cnn.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship"
+    )
+    assert not same_page(CNN, "https://cnn.com/2026/09/19/politics/other")
+    assert not same_page(
+        CNN, "https://gizmodo.com/2026/09/18/politics/us-military-ai-false-intelligence-china-ship"
+    )
+    assert same_page("https://x.test/", "https://x.test") and not same_page(
+        "https://x.test/", "https://x.test/a"
+    )
 
 
 def test_variants_cover_scheme_www_slash_amp_and_archives():
