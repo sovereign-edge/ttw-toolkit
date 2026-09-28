@@ -13,6 +13,7 @@ dependencies = [
     "py3langid>=0.2",
     "python-dateutil>=2.9",
     "warcio>=1.7",
+    "opencc-python-reimplemented>=0.1.7",
 ]
 
 [project.optional-dependencies]
