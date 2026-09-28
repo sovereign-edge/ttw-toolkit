@@ -1,4 +1,6 @@
-"""Deterministic claim extraction with spaCy (en_core_web_sm, zh_core_web_sm).
+"""Deterministic claim extraction with spaCy (en_core_web_sm, zh_core_web_sm,
+ru_core_news_sm). Traditional Chinese is converted to Simplified for the model, which is
+trained on Simplified text, and the results are mapped back to the original by offset.
 
 A claim is a sentence of the origin text that carries at least one entity of a useful
 label or a quoted span. Entities are stored with their label, surface text and a
@@ -11,6 +13,8 @@ import json
 import re
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
+
+from ttw_core import langs as _langs
 
 USEFUL_LABELS = {
     "ORG",
@@ -33,9 +37,12 @@ QUOTE_PATTERNS = [
     re.compile(r"“([^”\n]{2,}?)”"),
     re.compile(r"「([^」\n]{2,}?)」"),
     re.compile(r"『([^』\n]{2,}?)』"),
+    re.compile(r"«([^»\n]{2,}?)»"),
 ]
 
-_MODEL_BY_LANG = {"en": "en_core_web_sm", "zh": "zh_core_web_sm"}
+_MODEL_BY_LANG = {"en": "en_core_web_sm", "zh": "zh_core_web_sm", "ru": "ru_core_news_sm"}
+# The Russian model labels people PER; the rest of the toolkit says PERSON.
+_LABEL_MAP = {"PER": "PERSON"}
 
 # Alias table: normalised surface form -> canonical form. Kept small on purpose; it
 # is a research aid, not a knowledge base. Cross-script entries let a Chinese pickup's
@@ -84,6 +91,27 @@ ALIASES: dict[str, str] = {
     "美军": "us military",
     "美軍": "us military",
     "us military": "us military",
+    "middle east": "middle east",
+    "中东": "middle east",
+    "中東": "middle east",
+    "сша": "united states",
+    "соединенные штаты": "united states",
+    "соединённые штаты": "united states",
+    "соединенные штаты америки": "united states",
+    "америка": "united states",
+    "вашингтон": "washington",
+    "китай": "china",
+    "кнр": "china",
+    "китайская народная республика": "china",
+    "пентагон": "pentagon",
+    "министерство обороны сша": "pentagon",
+    "ии": "artificial intelligence",
+    "искусственный интеллект": "artificial intelligence",
+    "иран": "iran",
+    "ближний восток": "middle east",
+    "си-эн-эн": "cnn",
+    "美国有线新闻网": "cnn",
+    "美國有線新聞網": "cnn",
 }
 
 _NUMBER_WORDS = {
@@ -160,10 +188,8 @@ class Claim:
 
 
 def base_lang(lang: str | None) -> str:
-    """'zh-TW' -> 'zh', 'en-GB' -> 'en', None -> 'en'."""
-    if not lang:
-        return "en"
-    return lang.split("-")[0].split("_")[0].lower()
+    """'zh-TW' -> 'zh', 'zh-Hant' -> 'zh', 'en-GB' -> 'en', 'ru' -> 'ru', None -> 'en'."""
+    return _langs.base_lang(lang)
 
 
 def model_for(lang: str | None) -> str:
@@ -220,26 +246,53 @@ def quoted_spans(text: str) -> list[tuple[int, str]]:
     return spans
 
 
+def _entity_norm(ent, label: str, surface: str, lang: str) -> str:
+    """Russian entities are inflected (Китая, Пентагоне): the lemma is normalised and
+    used when the alias table knows it, else the surface form."""
+    if lang == "ru":
+        lemma = normalise(ent.lemma_ or surface, label)
+        if lemma in ALIASES.values() or normalise(surface, label) == surface.lower():
+            return lemma
+    return normalise(surface, label)
+
+
 def analyse(text: str, lang: str | None = "en") -> list[Sentence]:
-    """Split text into sentences and attach entities (spaCy NER plus quoted spans)."""
+    """Split text into sentences and attach entities (spaCy NER plus quoted spans).
+
+    Traditional Chinese lines are converted to Simplified for the model; sentence and
+    entity texts are cut from the original line at the same offsets, which holds because
+    the character conversion keeps the length. If it ever does not, the converted text
+    is used as is."""
+    base = base_lang(lang)
     nlp = load_nlp(model_for(lang))
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    fed = lines
+    if base == "zh":
+        fed = [_langs.to_simplified(ln) for ln in lines]
     out: list[Sentence] = []
-    for doc in nlp.pipe(lines):
+    for original, doc in zip(lines, nlp.pipe(fed), strict=True):
+        source = original if len(original) == len(doc.text) else doc.text
         for sent in doc.sents:
-            s_text = sent.text.strip()
+            s_text = source[sent.start_char : sent.end_char].strip()
             if len(s_text) < 2:
                 continue
-            ents = [
-                Entity(
-                    label=e.label_,
-                    text=e.text.strip(),
-                    norm=normalise(e.text, e.label_),
-                    start=e.start_char - sent.start_char,
+            lead = len(source[sent.start_char : sent.end_char]) - len(
+                source[sent.start_char : sent.end_char].lstrip()
+            )
+            ents = []
+            for e in sent.ents:
+                label = _LABEL_MAP.get(e.label_, e.label_)
+                surface = source[e.start_char : e.end_char].strip()
+                if label not in USEFUL_LABELS or not surface:
+                    continue
+                ents.append(
+                    Entity(
+                        label=label,
+                        text=surface,
+                        norm=_entity_norm(e, label, surface, base),
+                        start=e.start_char - sent.start_char - lead,
+                    )
                 )
-                for e in sent.ents
-                if e.label_ in USEFUL_LABELS and e.text.strip()
-            ]
             for pos, q in quoted_spans(s_text):
                 ents.append(Entity(label="QUOTE", text=q, norm=normalise(q, "QUOTE"), start=pos))
             ents.sort(key=lambda e: e.start)

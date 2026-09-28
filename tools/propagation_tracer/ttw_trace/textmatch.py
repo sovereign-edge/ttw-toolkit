@@ -195,14 +195,16 @@ ATTRIBUTION_RU = [
     r"{X}[»\"”]?,? (?:сообща(?:ет|ют)|сообщил[аои]?|пишет|переда[её]т|утверждает)",
 ]
 _RU_VOWEL_END = "аеёиоуыэюяйьъ"
+_RU_ADJ_ENDINGS = ("ый", "ий", "ой", "ая", "яя", "ое", "ее", "ые", "ие")
 _RU_TAIL = r"[а-яё]{0,3}"
 
 
 def russian_stem_pattern(name: str) -> str:
-    """A regex for a Cyrillic outlet name in any case: each word of four or more letters
-    loses one final vowel and may take up to three letters, so Рейтер matches Рейтера
-    and Новости matches Новостей. Short words and acronyms (РИА, ТАСС) match as written
-    with an optional ending."""
+    """A regex for a Cyrillic name or term in any case: each word of four or more
+    letters loses its final vowel (an adjective its two-letter ending) and may take up
+    to three letters, so Рейтер matches Рейтера, Новости matches Новостей and
+    искусственный интеллект matches искусственного интеллекта. Short words and acronyms
+    (РИА, ТАСС) match as written with an optional ending."""
     parts = []
     for word in re.split(r"(\s+|-)", name.strip()):
         if not word:
@@ -216,7 +218,13 @@ def russian_stem_pattern(name: str) -> str:
         elif len(word) < 4:
             parts.append(re.escape(word) + r"[а-яё]{0,2}")
         else:
-            stem = word[:-1] if word[-1].lower() in _RU_VOWEL_END else word
+            low = word.lower()
+            if len(word) >= 6 and low.endswith(_RU_ADJ_ENDINGS):
+                stem = word[:-2]  # adjectives: искусственный, искусственного, искусственном
+            elif low[-1] in _RU_VOWEL_END:
+                stem = word[:-1]
+            else:
+                stem = word
             parts.append(re.escape(stem) + _RU_TAIL)
     return "".join(parts)
 
