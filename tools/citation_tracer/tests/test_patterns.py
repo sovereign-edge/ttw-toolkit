@@ -111,7 +111,7 @@ def test_attribution_phrases_for_search():
     p = attribution_phrases(["CNN", "美国有线电视新闻网", "AP"])
     assert "according to CNN" in p and "CNN reported" in p and "据美国有线电视新闻网" in p
     assert not any("AP" in x for x in p)
-    assert attribution_phrases(["CNN报道"]) == ["CNN报道"]
+    assert attribution_phrases(["CNN报道"]) == ["CNN报道", "CNN報道"]
 
 
 def test_gdelt_headline_query_splits_at_short_words():
