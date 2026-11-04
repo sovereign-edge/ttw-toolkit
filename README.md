@@ -87,4 +87,4 @@ uv run ruff check .
 
 ## License
 
-MIT.
+MIT © 2026 Sovereign Edge Inc. See [LICENSE](LICENSE).
