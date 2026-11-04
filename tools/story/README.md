@@ -32,8 +32,8 @@ ttw-search index [--full]                         index new and changed document
 ttw-search "<query>" [--kind K] [--tool T] [--since 7d] [--limit 30]
 
 ttw-story new <slug> --title "<t>" [--notes "<n>"]
-ttw-story link <slug> <kind> <ref> [--note "<n>"]  kinds: tracked_url, capture, bsky_post, reddit_post,
-                                                    watch_item, trace_case, trace_pickup, report
+ttw-story link <slug> <kind> <ref> [--note "<n>"]  kinds: tracked_url, capture, bsky_post, telegram_post,
+                                                    reddit_post, watch_item, trace_case, trace_pickup, report
 ttw-story unlink <slug> <kind> <ref>
 ttw-story auto <slug> [--url U ...] [--term T ...] link everything that mentions the URLs or terms
 ttw-story show <slug>                              links grouped by kind
@@ -44,7 +44,8 @@ ttw-story list
 
 References by kind: `tracked_url` and `watch_item` and `capture` and `trace_pickup` take
 the numeric id shown in the app or the other tools' listings, `bsky_post` the `at://`
-URI, `reddit_post` the post id (`1nkq7xa`), `trace_case` the case slug, `report` the path
+URI, `telegram_post` the `channel/id` reference (`bbcrussian/101072`), `reddit_post` the
+post id (`1nkq7xa`), `trace_case` the case slug, `report` the path
 under `data/reports/` (`propagation-tracer/2026-09-24_ai-ship.md`). Linking checks that
 the reference exists; linking twice is a no-op.
 
@@ -103,6 +104,7 @@ Documents, one per row, with the reference a person can follow:
 | --- | --- | --- | --- | --- |
 | `capture` | the extracted text file | its first line | captured_at | `/archiver/<tracked id>` when the archiver owns it, else the URL |
 | `bsky_post` | post text | `@handle: first line` | created_at | bsky.app |
+| `telegram_post` | post text, its link URLs and link preview | `@channel: first line` | posted_at | `/telegram?channel=<channel>` |
 | `reddit_post` | title, selftext, URL | `r/sub: title` | created_utc | `/reddit/<id>` |
 | `reddit_comment` | comment body | parent post title | created_utc | `/reddit/<post id>` |
 | `watch_item` | its capture's text, else the title | `[source] title` | published_at or first_seen_at | `/watch` |

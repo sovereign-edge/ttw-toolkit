@@ -13,11 +13,11 @@ def run(cmd, *args):
 def test_search_cli_index_query_and_errors(data_dir):
     r = run(search_main, "index")
     assert r.exit_code == 0, r.output
-    assert "| total | 17 | 0 | 0 | 17 |" in r.output and "Indexed in" in r.output
+    assert "| total | 18 | 0 | 0 | 18 |" in r.output and "Indexed in" in r.output
     r = run(search_main, "index", "--full")
-    assert r.exit_code == 0 and "| total | 17 | 0 | 0 | 17 |" in r.output
+    assert r.exit_code == 0 and "| total | 18 | 0 | 0 | 18 |" in r.output
     r = run(search_main, "index")
-    assert "| total | 0 | 0 | 17 | 17 |" in r.output
+    assert "| total | 0 | 0 | 18 | 18 |" in r.output
 
     r = run(search_main, "通报机制")
     assert r.exit_code == 0, r.output

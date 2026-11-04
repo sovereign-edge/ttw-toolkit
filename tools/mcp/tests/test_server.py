@@ -60,6 +60,12 @@ def test_archive_import_and_report_without_network(data_dir, tmp_path):
 def test_bsky_and_watch_read_tools_on_empty_db(data_dir):
     assert tools.bsky_watchlist() == "Watchlist is empty."
     assert "No stored posts" in tools.bsky_posts()
+    assert tools.telegram_watchlist() == "Watchlist is empty."
+    assert "No stored posts" in tools.telegram_posts()
+    assert "Term #1 in set s: hotline" == tools.telegram_add_term("hotline", "s")
+    assert "- term #1: hotline" in tools.telegram_watchlist()
+    assert tools.telegram_post("nonsense").startswith("Not captured: not a Telegram post reference")
+    assert "No sets on the watchlist" not in tools.telegram_digest("s") and "Telegram posts" in tools.toolkit_status()
     assert "No alert rules" in tools.watch_alert_rules()
     assert "Alert rule #" in tools.watch_add_alert("hotline", "en")
     assert "hotline" in tools.watch_alert_rules()

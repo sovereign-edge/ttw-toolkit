@@ -10,6 +10,7 @@ import pytest
 import ttw_archiver
 import ttw_bsky
 import ttw_reddit
+import ttw_telegram
 import ttw_trace
 import ttw_watch
 from ttw_story.search import Search
@@ -28,6 +29,7 @@ POST_A = "at://did:plc:aaaa/app.bsky.feed.post/3mwa1"
 POST_B = "at://did:plc:bbbb/app.bsky.feed.post/3mwb1"
 POST_C = "at://did:plc:cccc/app.bsky.feed.post/3mwc1"
 POST_D = "at://did:plc:dddd/app.bsky.feed.post/3mwd1"
+TG_POST = "kanalprimer/55"
 
 CNN_TEXT = (
     "US military had close call after using AI for false intelligence report, sources say\n"
@@ -48,7 +50,7 @@ BSKY_API_TEXT = "someone.bsky.social  2026-09-18T18:00:00Z  at://x\nAI almost st
 
 MIGRATION_DIRS = [
     Path(pkg.__file__).parent / "migrations"
-    for pkg in (ttw_archiver, ttw_bsky, ttw_watch, ttw_reddit, ttw_trace)
+    for pkg in (ttw_archiver, ttw_bsky, ttw_telegram, ttw_watch, ttw_reddit, ttw_trace)
 ]
 
 
@@ -145,6 +147,25 @@ def seed(data: Path) -> None:
             (POST_B, "2026-09-19T20:00:00Z", 7, 0, 0, 0),
             (POST_C, "2026-09-19T20:00:00Z", 1, 0, 0, 0),
         ],
+    )
+    conn.execute(
+        "INSERT INTO telegram_posts(ref, channel, post_id, posted_at, text, lang, links_json, "
+        "first_seen_at, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (
+            TG_POST,
+            "kanalprimer",
+            55,
+            "2026-09-19T07:00:00Z",
+            "Горячая линия между флотами: что известно о звонке",
+            "ru",
+            json.dumps([{"url": "https://primer.test/hotline", "text": "Читать"}]),
+            "2026-09-24T07:00:00Z",
+            "2026-09-24T07:00:00Z",
+        ),
+    )
+    conn.execute(
+        "INSERT INTO telegram_views(ref, snapshot_at, views, views_raw) VALUES (?,?,?,?)",
+        (TG_POST, "2026-09-24T07:00:00Z", 4100, "4.1K"),
     )
     conn.execute(
         "INSERT INTO reddit_posts(id, subreddit, title, author, created_utc, url, permalink, "

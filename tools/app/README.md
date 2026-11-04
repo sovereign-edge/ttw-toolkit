@@ -23,6 +23,7 @@ That starts the server on http://127.0.0.1:8765/ and opens a browser tab. Option
 | Dashboard | Counts across tools, recent jobs, latest reports. |
 | Archiver | Track URLs, capture (plain or in a headless browser with a screenshot), run due captures, upload a browser-saved copy, submit to Wayback, view diffs, write reports. |
 | Bluesky | Watchlist sets (terms and accounts), pull, engagement snapshot, thread capture, digest, stored posts with engagement. |
+| Telegram | Watchlist sets (public channels and terms), pull, in-channel search, single post capture, digest, stored posts with views, forwards, edits and removals; channels with subscriber counts. |
 | Official sources | Sources with enable/disable and verification state, alert rules, run, new items, alert hits, failures, pair check for language editions, digest. |
 | Reddit | Credentials status, search (live or fixtures), thread fetch, tracked threads with score history, comment trees, anonymised or named reports, digest. |
 | Propagation | Cases, provider status, search for pickups, capture, import refused pickups, build the mutation ledger, timeline and report. |

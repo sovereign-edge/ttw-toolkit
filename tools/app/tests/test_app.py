@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +33,9 @@ def client(tmp_path, monkeypatch):
         "/reports",
         "/settings",
         "/bsky",
+        "/telegram",
+        "/telegram?set_name=x&channel=@abc&since=7d",
+        "/telegram?since=soon",
         "/watch",
         "/reddit",
         "/trace",
@@ -110,3 +114,23 @@ def test_job_runner_records_failure(client):
     assert job["status"] == "failed" and "nope" in job["error"] and "about to fail" in job["log"]
     r = client.get(f"/jobs/{job_id}")
     assert r.status_code == 200 and "failed" in r.text
+
+
+def test_telegram_forms_validate_and_queue(client):
+    r = client.post("/telegram/terms/add", data={"query": " ", "set_name": "s"}, follow_redirects=False)
+    assert r.status_code == 303 and "err=" in r.headers["location"]
+    r = client.post("/telegram/terms/add", data={"query": '"AI hotline"', "set_name": "s"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    r = client.get("/telegram")
+    assert '"AI hotline"' in r.text and "No stored posts" in r.text
+    r = client.post("/telegram/channels/add", data={"channel": "no spaces", "set_name": "s"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    assert "not a Telegram channel handle" in unquote(r.headers["location"])
+    r = client.post("/telegram/pull", data={"set_name": "", "since": "soon"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = client.post("/telegram/post", data={"ref": "nonsense"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = client.post("/telegram/digest", data={"set_name": "s", "since": "24h"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/reports/telegram-collector/")
+    r = client.post("/telegram/terms/1/remove", follow_redirects=False)
+    assert "msg=" in r.headers["location"]

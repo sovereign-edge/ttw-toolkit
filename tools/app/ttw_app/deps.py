@@ -26,6 +26,7 @@ _md = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table"
 TOOLS = [
     ("archiver", "Archiver", "/archiver"),
     ("bsky-monitor", "Bluesky", "/bsky"),
+    ("telegram-collector", "Telegram", "/telegram"),
     ("official-watch", "Official sources", "/watch"),
     ("reddit-collector", "Reddit", "/reddit"),
     ("propagation-tracer", "Propagation", "/trace"),

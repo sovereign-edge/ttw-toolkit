@@ -4,7 +4,7 @@ import csv
 
 import pytest
 
-from .conftest import CNN, GIZMODO, POST_A, POST_B, POST_D
+from .conftest import CNN, GIZMODO, POST_A, POST_B, POST_D, TG_POST
 
 
 def test_new_get_list_and_validation(stories):
@@ -36,6 +36,11 @@ def test_link_unlink_and_describe(stories):
     )
     assert stories.link("ai-ship", "bsky_post", POST_A)[0]["title"].startswith("@alice.bsky.social")
     assert stories.link("ai-ship", "reddit_post", "1nkq7xa")[0]["link"] == "/reddit/1nkq7xa"
+    tg = stories.link("ai-ship", "telegram_post", TG_POST)[0]
+    assert tg["title"].startswith("@kanalprimer: Горячая линия") and tg["url"] == "https://t.me/kanalprimer/55"
+    assert tg["link"] == "/telegram?channel=kanalprimer"
+    with pytest.raises(LookupError):
+        stories.link("ai-ship", "telegram_post", "kanalprimer/999")
     assert stories.link("ai-ship", "watch_item", "2")[0]["title"].startswith("[mfa-zh]")
     assert stories.link("ai-ship", "trace_case", "ai-ship")[0]["link"] == "/trace/ai-ship"
     assert stories.link("ai-ship", "trace_pickup", "1")[0]["url"] == GIZMODO
@@ -54,13 +59,13 @@ def test_link_unlink_and_describe(stories):
     with pytest.raises(LookupError):
         stories.link("missing-story", "tracked_url", "1")
     links = stories.links("ai-ship")
-    assert len(links) == 8 and links[0]["kind"] == "bsky_post"
+    assert len(links) == 9 and links[0]["kind"] == "bsky_post"
     assert [x["note"] for x in links if x["kind"] == "tracked_url"] == ["origin"]
     assert len(stories.links("ai-ship", kind="watch_item")) == 1
     assert stories.unlink("ai-ship", "watch_item", "2") is True
     assert stories.unlink("ai-ship", "watch_item", "2") is False
-    assert len(stories.links("ai-ship")) == 7
-    assert stories.list()[0]["n_links"] == 7
+    assert len(stories.links("ai-ship")) == 8
+    assert stories.list()[0]["n_links"] == 8
 
 
 def test_auto_link_by_url_and_term(stories):
@@ -164,10 +169,14 @@ def test_report_markdown_and_write(stories, data_dir):
     stories.link("ai-ship", "watch_item", "2")
     stories.link("ai-ship", "reddit_post", "1nkq7xa")
     stories.link("ai-ship", "bsky_post", POST_A)
+    stories.link("ai-ship", "telegram_post", TG_POST)
     stories.link("ai-ship", "report", "official-watch/2026-09-24_digest.md")
     body, params, counts = stories.report_markdown("ai-ship")
     assert params["slug"] == "ai-ship" and params["title"] == "AI ship"
-    assert counts["links"] == 8 and counts["bsky_post"] == 1 and counts["timeline rows"] > 0
+    assert counts["links"] == 9 and counts["bsky_post"] == 1 and counts["timeline rows"] > 0
+    assert "## Telegram" in body and "| 2026-09-19T07:00:00Z | @kanalprimer: Горячая линия" in body
+    assert "views 4.1K | https://t.me/kanalprimer/55 |" in body
+    assert any(r["kind"] == "telegram" for r in stories.timeline_rows("ai-ship"))
     for heading in (
         "## Notes",
         "## Linked",

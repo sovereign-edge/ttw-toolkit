@@ -1,7 +1,8 @@
 """Cross-tool full-text search over everything the toolkit stored.
 
 One FTS5 table (trigram tokenizer) holds a document per capture text, Bluesky post,
-Reddit post and comment, official item, tracer claim and pickup, and Markdown report.
+Telegram post, Reddit post and comment, official item, tracer claim and pickup, and
+Markdown report.
 Indexing is incremental: a document is rewritten only when its content hash changed.
 """
 
@@ -23,6 +24,7 @@ from ttw_story import MIGRATIONS
 KINDS = (
     "capture",
     "bsky_post",
+    "telegram_post",
     "reddit_post",
     "reddit_comment",
     "watch_item",
@@ -137,6 +139,10 @@ def bsky_link(uri: str, handle: str) -> str:
     return f"https://bsky.app/profile/{handle}/post/{rkey}"
 
 
+def telegram_link(ref: str) -> str:
+    return f"https://t.me/{ref}"
+
+
 def reddit_link(permalink: str | None) -> str:
     p = permalink or ""
     return p if p.startswith("http") else "https://www.reddit.com" + p
@@ -229,6 +235,32 @@ class Search:
                 bsky_link(r["uri"], r["author_handle"]),
                 when,
                 r["text"] or "",
+            )
+
+    def _docs_telegram_post(self) -> Iterator[Doc]:
+        if not self._has_table("telegram_posts"):
+            return
+        rows = self.conn.execute(
+            "SELECT ref, channel, posted_at, first_seen_at, text, links_json, media_json "
+            "FROM telegram_posts ORDER BY posted_at, post_id"
+        ).fetchall()
+        for r in rows:
+            body = r["text"] or ""
+            extra = _telegram_extra(r["links_json"], r["media_json"])
+            if extra:
+                body = (body + "\n\n" + extra).strip()
+            if not body.strip():
+                continue
+            head = first_line(r["text"] or "", 120)
+            title = f"@{r['channel']}" + (f": {head}" if head else f" post {r['ref']}")
+            yield Doc(
+                "telegram_post",
+                r["ref"],
+                "telegram-collector",
+                title,
+                telegram_link(r["ref"]),
+                r["posted_at"] or r["first_seen_at"] or "",
+                body,
             )
 
     def _docs_reddit_post(self) -> Iterator[Doc]:
@@ -475,6 +507,8 @@ class Search:
             return url
         if kind == "reddit_post":
             return f"/reddit/{ref}"
+        if kind == "telegram_post":
+            return f"/telegram?channel={ref.split('/', 1)[0]}"
         if kind == "reddit_comment":
             row = self.conn.execute(
                 "SELECT post_id FROM reddit_comments WHERE id = ?", (ref,)
@@ -494,3 +528,25 @@ class Search:
         if kind == "report":
             return f"/reports/{ref}"
         return url
+
+
+def _telegram_extra(links_json: str | None, media_json: str | None) -> str:
+    """Link URLs and the link preview of a Telegram post, so a search for an article's
+    URL or headline finds the posts that carried it."""
+    import json
+
+    parts: list[str] = []
+    try:
+        for link in json.loads(links_json or "[]"):
+            if isinstance(link, dict) and link.get("url"):
+                parts.append(link["url"])
+    except json.JSONDecodeError:
+        pass
+    try:
+        lp = (json.loads(media_json or "{}") or {}).get("link_preview") or {}
+    except json.JSONDecodeError:
+        lp = {}
+    for key in ("title", "description", "url"):
+        if lp.get(key) and lp[key] not in parts:
+            parts.append(lp[key])
+    return "\n".join(parts)

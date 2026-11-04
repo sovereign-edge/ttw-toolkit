@@ -69,6 +69,7 @@ def toolkit_status() -> str:
             count("SELECT COUNT(DISTINCT tracked_id) FROM text_diffs WHERE changed = 1"),
         ],
         ["Bluesky posts", count("SELECT COUNT(*) FROM bsky_posts")],
+        ["Telegram posts", count("SELECT COUNT(*) FROM telegram_posts")],
         ["official items", count("SELECT COUNT(*) FROM watch_items")],
         ["official alert hits", count("SELECT COUNT(*) FROM watch_alerts")],
         ["Reddit posts", count("SELECT COUNT(*) FROM reddit_posts")],
@@ -329,6 +330,125 @@ def bsky_digest(set_name: str | None = None, since: str = "24h") -> str:
     )
     path = mon.write_digest(set_name=set_name or None, since_seconds=_since(since, 86400))
     return _md_with_header(body, params, counts, "Bluesky digest") + "\n\n" + _report_link(path)
+
+
+# telegram-collector --------------------------------------------------------------------
+
+
+def _telegram():
+    from ttw_telegram.core import TelegramCollector
+
+    return TelegramCollector()
+
+
+def telegram_watchlist() -> str:
+    wl = _telegram().watchlist()
+    if not wl:
+        return "Watchlist is empty."
+    out = []
+    for name, parts in wl.items():
+        out.append(f"## {name}")
+        for c in parts["channels"]:
+            line = f"- channel #{c['id']}: @{c['username']}"
+            if c["title"]:
+                line += f" ({c['title']})"
+            if c["last_error"]:
+                line += f" error: {c['last_error']}"
+            out.append(line)
+        for t in parts["terms"]:
+            out.append(f"- term #{t['id']}: {t['query']}")
+        out.append("")
+    return "\n".join(out).rstrip()
+
+
+def telegram_add_channel(channel: str, set_name: str) -> str:
+    row = _telegram().add_channel(channel, set_name)
+    out = f"Channel #{row['id']} in set {set_name}: @{row['username']}"
+    if row["title"]:
+        out += f" ({row['title']})"
+    if row["last_error"]:
+        out += f". Error: {row['last_error']}"
+    return out
+
+
+def telegram_add_term(query: str, set_name: str) -> str:
+    row = _telegram().add_term(query, set_name)
+    return f"Term #{row['id']} in set {set_name}: {row['query']}"
+
+
+def telegram_pull(set_name: str | None = None, since: str = "24h") -> str:
+    s = _telegram().pull(set_name=set_name or None, since_seconds=_since(since, 86400))
+    lines = [
+        f"Pulled: {s.new_posts} new posts, {s.seen_again} seen again, {s.edited_posts} edited, "
+        f"{s.missing_posts} no longer shown, {s.matches} term matches, "
+        f"{s.channels_pulled} channels, {s.requests} requests."
+    ]
+    lines += [f"error: {e}" for e in s.errors]
+    return "\n".join(lines)
+
+
+def telegram_search(channel: str, query: str, pages: int = 1) -> str:
+    s = _telegram().search(channel, query, pages=pages)
+    lines = [
+        f"Search @{s.channel} for {s.query!r}: {s.posts_seen} posts returned, {s.new_posts} new, "
+        f"{s.requests} requests."
+    ]
+    lines += [f"error: {e}" for e in s.errors]
+    return "\n".join(lines)
+
+
+def telegram_post(ref: str) -> str:
+    try:
+        p = _telegram().post(ref)
+    except (LookupError, ValueError) as exc:
+        return f"Not captured: {exc}"
+    state = "new" if p.new else ("edited since last seen" if p.edited else "seen before")
+    return f"Post {p.ref}: {state} (capture {p.capture_id}). https://t.me/{p.ref}"
+
+
+def telegram_posts(
+    set_name: str | None = None, since: str = "24h", channel: str | None = None, limit: int = 50
+) -> str:
+    rows = _telegram().posts(
+        set_name=set_name or None,
+        since_seconds=_since(since, 86400),
+        channel=channel or None,
+        limit=limit,
+    )
+    if not rows:
+        return "No stored posts in that window."
+    return _table(
+        ["posted (UTC)", "channel", "text", "views", "forwarded from", "flags", "terms", "link"],
+        [
+            [
+                r["posted_at"],
+                "@" + r["channel"],
+                (r["text"] or "")[:200],
+                r["views_raw"] or r["views"] or "?",
+                r["forwarded_from"] or "",
+                ", ".join(
+                    f
+                    for f in (
+                        f"edited {r['edits']}x" if r["edits"] else "",
+                        f"not shown since {r['missing_since']}" if r["missing_since"] else "",
+                    )
+                    if f
+                ),
+                (r["terms"] or "").replace("\n", "; "),
+                f"https://t.me/{r['ref']}",
+            ]
+            for r in rows
+        ],
+    )
+
+
+def telegram_digest(set_name: str | None = None, since: str = "24h") -> str:
+    col = _telegram()
+    body, params, counts = col.digest_markdown(
+        set_name=set_name or None, since_seconds=_since(since, 86400)
+    )
+    path = col.write_digest(set_name=set_name or None, since_seconds=_since(since, 86400))
+    return _md_with_header(body, params, counts, "Telegram digest") + "\n\n" + _report_link(path)
 
 
 # official watch ---------------------------------------------------------------------

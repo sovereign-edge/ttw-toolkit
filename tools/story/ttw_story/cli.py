@@ -123,8 +123,9 @@ def story_new(slug: str, title: str, notes: str | None) -> None:
 @click.argument("ref")
 @click.option("--note", default=None)
 def story_link(slug: str, kind: str, ref: str, note: str | None) -> None:
-    """Link a thing: tracked_url <id>, capture <id>, bsky_post <at-uri>, reddit_post <id>,
-    watch_item <id>, trace_case <slug>, trace_pickup <id>, report <tool/file.md>."""
+    """Link a thing: tracked_url <id>, capture <id>, bsky_post <at-uri>,
+    telegram_post <channel/id>, reddit_post <id>, watch_item <id>, trace_case <slug>,
+    trace_pickup <id>, report <tool/file.md>."""
     try:
         link, created = Stories().link(slug, kind, ref, note=note)
     except (LookupError, ValueError) as exc:

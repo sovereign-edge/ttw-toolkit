@@ -3,16 +3,17 @@ from __future__ import annotations
 import pytest
 from ttw_story.search import QueryError, Search, make_snippet, prepare_query, url_keys
 
-from .conftest import CNN, GIZMODO, NOW, POST_A
+from .conftest import CNN, GIZMODO, NOW, POST_A, TG_POST
 
 
 def test_index_counts_per_kind_and_is_incremental(search, data_dir):
     s = search.index()
-    assert s.added == 17 and s.updated == 0 and s.skipped == 0
+    assert s.added == 18 and s.updated == 0 and s.skipped == 0
     added = {k: v["added"] for k, v in s.by_kind.items()}
     assert added == {
         "capture": 5,  # the capture without text is not a document
         "bsky_post": 4,
+        "telegram_post": 1,
         "reddit_post": 1,
         "reddit_comment": 1,
         "watch_item": 2,
@@ -21,15 +22,26 @@ def test_index_counts_per_kind_and_is_incremental(search, data_dir):
         "report": 1,  # the CSV is not indexed
     }
     again = search.index()
-    assert again.added == 0 and again.updated == 0 and again.skipped == 17
+    assert again.added == 0 and again.updated == 0 and again.skipped == 18
     # change one source document: only that one is rewritten
     (data_dir / "text/archiver/c2.txt").write_text("Rewritten text.\n", encoding="utf-8")
     third = search.index()
-    assert third.updated == 1 and third.added == 0 and third.skipped == 16
+    assert third.updated == 1 and third.added == 0 and third.skipped == 17
     assert search.query("Rewritten")[0].ref == "2"
     assert search.counts()["capture"] == 5
     full = search.index(full=True)
-    assert full.added == 17 and search.counts()["capture"] == 5
+    assert full.added == 18 and search.counts()["capture"] == 5
+
+
+def test_telegram_posts_are_documents_with_their_links(search):
+    search.index()
+    hits = search.query("горячая линия")
+    assert [(h.kind, h.ref) for h in hits] == [("telegram_post", TG_POST)]
+    hit = hits[0]
+    assert hit.title == "@kanalprimer: Горячая линия между флотами: что известно о звонке"
+    assert hit.url == "https://t.me/kanalprimer/55" and hit.link == "/telegram?channel=kanalprimer"
+    assert "**Горячая линия**" in hit.snippet
+    assert [h.ref for h in search.query("primer.test/hotline")] == [TG_POST]
 
 
 def test_query_chinese_english_and_short(search):

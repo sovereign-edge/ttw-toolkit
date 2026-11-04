@@ -94,6 +94,7 @@ uv run ruff check .
 | --- | --- | --- |
 | [archiver](tools/archiver/README.md) | `ttw-archive` | built |
 | [bsky-monitor](tools/bsky_monitor/README.md) | `ttw-bsky` | built |
+| [telegram-collector](tools/telegram_collector/README.md) | `ttw-telegram` | built (public channel previews, no account) |
 | [official-watch](tools/official_watch/README.md) | `ttw-watch` | built |
 | [reddit-collector](tools/reddit_collector/README.md) | `ttw-reddit` | built (live use needs research credentials) |
 | [propagation-tracer](tools/propagation_tracer/README.md) | `ttw-trace` | built |

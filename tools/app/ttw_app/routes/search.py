@@ -16,6 +16,7 @@ TOOL = "story"
 TOOL_NAMES = [
     "archiver",
     "bsky-monitor",
+    "telegram-collector",
     "official-watch",
     "reddit-collector",
     "propagation-tracer",

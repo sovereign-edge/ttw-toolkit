@@ -29,6 +29,7 @@ def dashboard(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
             "/archiver?changed=1",
         ),
         ("Bluesky posts", _count(conn, "SELECT COUNT(*) FROM bsky_posts"), "/bsky"),
+        ("Telegram posts", _count(conn, "SELECT COUNT(*) FROM telegram_posts"), "/telegram"),
         ("official items", _count(conn, "SELECT COUNT(*) FROM watch_items"), "/watch"),
         ("official alert hits", _count(conn, "SELECT COUNT(*) FROM watch_alerts"), "/watch"),
         ("Reddit posts", _count(conn, "SELECT COUNT(*) FROM reddit_posts"), "/reddit"),

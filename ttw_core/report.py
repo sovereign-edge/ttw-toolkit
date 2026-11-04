@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ttw_core import __version__, paths
-from ttw_core.timeutil import iso_z, local_label, utcnow
+from ttw_core.timeutil import iso_z, local_label, parse_dt, utcnow
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -99,3 +99,41 @@ def write_report(
     content = header(tool, title, params, counts, run_at) + "\n" + body.rstrip() + "\n"
     path.write_text(content, encoding="utf-8")
     return path
+
+
+# sparklines -----------------------------------------------------------------------------
+
+SPARK_CHARS = " ▁▂▃▄▅▆▇█"
+
+
+def sparkline(counts: Iterable[int]) -> str:
+    """One character per count, scaled to the largest; empty counts give blanks."""
+    counts = list(counts)
+    peak = max(counts) if counts else 0
+    if peak <= 0:
+        return " " * len(counts)
+    top = len(SPARK_CHARS) - 1
+    return "".join(SPARK_CHARS[0 if c <= 0 else max(1, round(c / peak * top))] for c in counts)
+
+
+def hourly_counts(times: Iterable[str | None], start: datetime, end: datetime) -> list[int]:
+    """Items per hour from the hour containing start up to the hour containing end."""
+    first = start.replace(minute=0, second=0, microsecond=0)
+    hours = int((end - first).total_seconds() // 3600) + 1
+    counts = [0] * max(hours, 1)
+    for t in times:
+        dt = parse_dt(t)
+        if dt is None:
+            continue
+        idx = int((dt - first).total_seconds() // 3600)
+        if 0 <= idx < len(counts):
+            counts[idx] += 1
+    return counts
+
+
+def hourly_sparkline(times: Iterable[str | None], start: datetime, end: datetime) -> str:
+    """'<first hour> |▁▂▃| <last hour>  (max N per hour)' for a window."""
+    counts = hourly_counts(list(times), start, end)
+    first = start.replace(minute=0, second=0, microsecond=0)
+    last = first + timedelta(hours=len(counts))
+    return f"{iso_z(first)} |{sparkline(counts)}| {iso_z(last)}  (max {max(counts)} per hour)"

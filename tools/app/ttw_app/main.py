@@ -30,7 +30,7 @@ def create_app() -> FastAPI:
     app.include_router(jobs.router)
     app.include_router(reports.router)
     app.include_router(settings.router)
-    for name in ("bsky", "watch", "reddit", "trace"):
+    for name in ("bsky", "telegram", "watch", "reddit", "trace"):
         try:
             module = __import__(f"ttw_app.routes.{name}", fromlist=["router"])
             app.include_router(module.router)

@@ -13,12 +13,13 @@ from pathlib import Path
 from ttw_core import paths, report, store
 from ttw_core.timeutil import iso_z, utcnow
 from ttw_story import MIGRATIONS, TOOL
-from ttw_story.search import Search, bsky_link, first_line, reddit_link, url_keys
+from ttw_story.search import Search, bsky_link, first_line, reddit_link, telegram_link, url_keys
 
 LINK_KINDS = (
     "tracked_url",
     "capture",
     "bsky_post",
+    "telegram_post",
     "reddit_post",
     "watch_item",
     "trace_case",
@@ -28,6 +29,7 @@ LINK_KINDS = (
 # Search document kinds that auto-link considers, mapped to the link kind they become.
 AUTO_KINDS = {
     "bsky_post": "bsky_post",
+    "telegram_post": "telegram_post",
     "reddit_post": "reddit_post",
     "reddit_comment": "reddit_post",
     "watch_item": "watch_item",
@@ -36,7 +38,7 @@ AUTO_KINDS = {
 }
 # Captures made by these tools are API responses whose content is the posts themselves;
 # auto-link links the posts, not the response files.
-AUTO_SKIP_CAPTURE_TOOLS = ("bsky-monitor", "reddit-collector")
+AUTO_SKIP_CAPTURE_TOOLS = ("bsky-monitor", "telegram-collector", "reddit-collector")
 TIMELINE_COLUMNS = ["when_utc", "kind", "tool", "title", "detail", "url", "link"]
 TOP_PER_HOUR = 3
 MIN_TERM_CHARS = 3
@@ -210,6 +212,17 @@ class Stories:
                 "title": f"@{r['author_handle']}: {_clip(r['text'], 120)}",
                 "url": url,
                 "link": url,
+            }
+        if kind == "telegram_post":
+            if not self._has_table("telegram_posts"):
+                raise missing
+            r = conn.execute("SELECT * FROM telegram_posts WHERE ref = ?", (ref,)).fetchone()
+            if r is None:
+                raise missing
+            return {
+                "title": f"@{r['channel']}: {_clip(r['text'], 120) or 'post ' + r['ref']}",
+                "url": telegram_link(r["ref"]),
+                "link": self.search.link_for("telegram_post", r["ref"]),
             }
         if kind == "reddit_post":
             if not self._has_table("reddit_posts"):
@@ -454,6 +467,8 @@ class Stories:
                 rows += self._capture_rows([int(ref)], seen_captures, "capture")
             elif kind == "bsky_post":
                 bsky_uris.append(ref)
+            elif kind == "telegram_post":
+                rows += self._telegram_rows(ref)
             elif kind == "reddit_post":
                 rows += self._reddit_rows(ref)
             elif kind == "watch_item":
@@ -548,6 +563,40 @@ class Stories:
                 )
             )
         return rows
+
+    def _telegram_rows(self, ref: str) -> list[dict]:
+        if not self._has_table("telegram_posts"):
+            return []
+        p = self.conn.execute("SELECT * FROM telegram_posts WHERE ref = ?", (ref,)).fetchone()
+        if p is None:
+            return []
+        v = self.conn.execute(
+            "SELECT * FROM telegram_views WHERE ref = ? ORDER BY snapshot_at DESC, id DESC LIMIT 1",
+            (ref,),
+        ).fetchone()
+        bits = [f"views {v['views_raw'] or v['views']}" if v is not None else "views unknown"]
+        if p["forwarded_from"]:
+            bits.append(f"forwarded from {p['forwarded_from']}")
+        if p["reply_to"]:
+            bits.append(f"reply to {p['reply_to']}")
+        if p["missing_since"]:
+            bits.append(f"NOT SHOWN since {p['missing_since']}")
+        edits = self.conn.execute(
+            "SELECT COUNT(*) FROM telegram_post_edits WHERE ref = ?", (ref,)
+        ).fetchone()[0]
+        if edits:
+            bits.append(f"edited {edits}x")
+        return [
+            self._row(
+                p["posted_at"] or p["first_seen_at"] or "",
+                "telegram",
+                "telegram-collector",
+                f"@{p['channel']}: {_clip(p['text'], 120) or 'post ' + ref}",
+                "; ".join(bits),
+                telegram_link(ref),
+                self.search.link_for("telegram_post", ref),
+            )
+        ]
 
     def _reddit_rows(self, post_id: str) -> list[dict]:
         if not self._has_table("reddit_posts"):
@@ -795,6 +844,8 @@ class Stories:
         body += self._section_archiver(by_kind.get("tracked_url", []), by_kind.get("capture", []))
         body += ["", "## Bluesky", ""]
         body += self._section_bsky([x["ref"] for x in by_kind.get("bsky_post", [])])
+        body += ["", "## Telegram", ""]
+        body += self._section_telegram(by_kind.get("telegram_post", []))
         body += ["", "## Official sources", ""]
         body += self._section_watch(by_kind.get("watch_item", []))
         body += ["", "## Reddit", ""]
@@ -878,6 +929,15 @@ class Stories:
             )
         )
         return out
+
+    def _section_telegram(self, posts: list[dict]) -> list[str]:
+        if not posts:
+            return ["No Telegram posts linked."]
+        rows = []
+        for link in posts:
+            for r in self._telegram_rows(link["ref"]):
+                rows.append([r["when_utc"], r["title"], r["detail"], r["url"]])
+        return [report.table(["posted (UTC)", "post", "views, forwards, edits", "url"], rows)]
 
     def _section_watch(self, items: list[dict]) -> list[str]:
         if not items:

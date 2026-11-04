@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Telegram, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Telegram collector</h2>
+<p class="sub">Public channels through their t.me/s web preview. Read only; no account, no API key.</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Watchlist</h3>
+{% for name, wl in watchlist.items() %}
+<p><strong>{{ name }}</strong></p>
+<table>
+{% for c in wl.channels %}<tr><td class="muted">channel</td><td>@{{ c.username }} <span class="muted">{{ c.title or '' }}</span>{% if c.last_error %}<br><span class="muted">error: {{ c.last_error }}</span>{% endif %}</td><td><form method="post" action="/telegram/channels/{{ c.id }}/remove" class="inline"><button class="quiet small">remove</button></form></td></tr>{% endfor %}
+{% for t in wl.terms %}<tr><td class="muted">term</td><td class="mono">{{ t.query }}</td><td><form method="post" action="/telegram/terms/{{ t.id }}/remove" class="inline"><button class="quiet small">remove</button></form></td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">Empty. Add a channel or a term.</p>{% endfor %}
+<form method="post" action="/telegram/channels/add" class="row" style="margin-top:12px">
+  <div><label>Channel (@name or t.me URL)</label><input type="text" name="channel" placeholder="bbcrussian" required></div>
+  <div><label>Set</label><input type="text" name="set_name" list="sets" placeholder="ship-story" required></div>
+  <div><button class="quiet">Add channel</button></div>
+</form>
+<form method="post" action="/telegram/terms/add" class="row" style="margin-top:8px">
+  <div><label>Term (phrases in quotes, all must occur)</label><input type="text" name="query" placeholder='"AI hotline"' required></div>
+  <div><label>Set</label><input type="text" name="set_name" list="sets" placeholder="ship-story" required></div>
+  <div><button class="quiet">Add term</button></div>
+</form>
+<datalist id="sets">{% for s in sets %}<option value="{{ s }}">{% endfor %}</datalist>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Actions</h3>
+<form method="post" action="/telegram/pull" class="row">
+  <div><label>Set (blank = all)</label><select name="set_name"><option value="">all sets</option>{% for s in sets %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Since</label><input type="text" name="since" value="24h" style="min-width:80px"></div>
+  <div><button>Pull channels</button></div>
+</form>
+<form method="post" action="/telegram/search" class="row" style="margin-top:8px">
+  <div><label>Channel</label><input type="text" name="channel" placeholder="bbcrussian" required></div>
+  <div><label>Search inside it</label><input type="text" name="query" placeholder="hotline" required></div>
+  <div><label>Pages</label><input type="number" name="pages" value="1" min="1" max="10" style="width:60px"></div>
+  <div><button class="quiet">Search</button></div>
+</form>
+<form method="post" action="/telegram/post" class="row" style="margin-top:8px">
+  <div><label>Post (channel/123 or t.me URL)</label><input type="text" name="ref" class="wide" required></div>
+  <div><button class="quiet">Capture post</button></div>
+</form>
+<form method="post" action="/telegram/digest" class="row" style="margin-top:8px">
+  <div><label>Digest set</label><select name="set_name"><option value="">all sets</option>{% for s in sets %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Since</label><input type="text" name="since" value="24h" style="min-width:80px"></div>
+  <div><button class="quiet">Write digest</button></div>
+</form>
+</div>
+</div>
+
+{% if channels %}
+<h3>Channels read</h3>
+<table>
+<tr><th>Channel</th><th>Title</th><th class="num">Subscribers</th><th class="num">Posts stored</th><th>Sets</th><th>Last read (UTC)</th><th>Error</th></tr>
+{% for c in channels %}
+<tr><td>@{{ c.username }} <a href="https://t.me/s/{{ c.username }}" target="_blank" rel="noopener">open</a></td><td>{{ c.title or '' }}</td><td class="num">{{ c.subscribers_raw or '' }}</td><td class="num">{{ c.posts }}</td><td class="muted">{{ c.sets or '' }}</td><td class="mono">{{ c.last_seen_at }}</td><td class="muted">{{ c.last_error or '' }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+
+<h3>Stored posts</h3>
+<form method="get" action="/telegram" class="row">
+  <div><label>Set</label><select name="set_name"><option value="">all</option>{% for s in sets %}<option value="{{ s }}" {{ 'selected' if s == set_name else '' }}>{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Channel</label><input type="text" name="channel" value="{{ channel }}" style="min-width:120px"></div>
+  <div><label>Since</label><input type="text" name="since" value="{{ since }}" style="min-width:80px"></div>
+  <div><button class="quiet small">Filter</button></div>
+</form>
+{% if posts %}
+<table>
+<tr><th>Posted (UTC)</th><th>Channel</th><th>Text</th><th class="num">Views</th><th>Forwarded from</th><th>Flags</th><th>Terms</th></tr>
+{% for p in posts %}
+<tr>
+<td class="mono">{{ p.posted_at }}</td>
+<td>@{{ p.channel }}</td>
+<td class="wrap">{{ p.text or '(no text, media only)' }} <a href="https://t.me/{{ p.ref }}" target="_blank" rel="noopener">open</a></td>
+<td class="num">{{ p.views_raw or p.views or '' }}</td>
+<td>{{ p.forwarded_from or '' }}</td>
+<td class="muted">{% if p.edits %}edited {{ p.edits }}x{% endif %}{% if p.missing_since %} not shown since {{ p.missing_since }}{% endif %}</td>
+<td class="muted">{{ p.terms or '' }}</td>
+</tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No stored posts in this window.</p>{% endif %}
+
+{% if edits %}
+<h3>Edited posts (in this window)</h3>
+<table>
+<tr><th>Seen (UTC)</th><th>Post</th><th>Was</th><th>Now</th></tr>
+{% for e in edits %}
+<tr><td class="mono">{{ e.seen_at }}</td><td><a href="https://t.me/{{ e.ref }}" target="_blank" rel="noopener">{{ e.ref }}</a></td><td class="wrap">{{ e.old_text }}</td><td class="wrap">{{ e.new_text }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+
+{% if missing %}
+<h3>Posts no longer shown (in this window)</h3>
+<table>
+<tr><th>Not shown since (UTC)</th><th>Post</th><th>Posted (UTC)</th><th>Text</th></tr>
+{% for p in missing %}
+<tr><td class="mono">{{ p.missing_since }}</td><td>{{ p.ref }}</td><td class="mono">{{ p.posted_at }}</td><td class="wrap">{{ p.text }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

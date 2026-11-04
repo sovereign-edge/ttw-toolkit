@@ -28,6 +28,7 @@ CREDS = [
 PACKAGES = [
     ("archiver", "ttw_archiver"),
     ("bsky-monitor", "ttw_bsky"),
+    ("telegram-collector", "ttw_telegram"),
     ("official-watch", "ttw_watch"),
     ("reddit-collector", "ttw_reddit"),
     ("propagation-tracer", "ttw_trace"),

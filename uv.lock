@@ -20,6 +20,7 @@ members = [
     "ttw-propagation-tracer",
     "ttw-reddit-collector",
     "ttw-story",
+    "ttw-telegram-collector",
 ]
 
 [[package]]
@@ -2669,6 +2670,7 @@ dependencies = [
     { name = "ttw-propagation-tracer" },
     { name = "ttw-reddit-collector" },
     { name = "ttw-story" },
+    { name = "ttw-telegram-collector" },
     { name = "uvicorn" },
 ]
 
@@ -2688,6 +2690,7 @@ requires-dist = [
     { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },
     { name = "ttw-reddit-collector", editable = "tools/reddit_collector" },
     { name = "ttw-story", editable = "tools/story" },
+    { name = "ttw-telegram-collector", editable = "tools/telegram_collector" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 
@@ -2836,6 +2839,7 @@ dependencies = [
     { name = "ttw-propagation-tracer" },
     { name = "ttw-reddit-collector" },
     { name = "ttw-story" },
+    { name = "ttw-telegram-collector" },
 ]
 
 [package.metadata]
@@ -2850,6 +2854,7 @@ requires-dist = [
     { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },
     { name = "ttw-reddit-collector", editable = "tools/reddit_collector" },
     { name = "ttw-story", editable = "tools/story" },
+    { name = "ttw-telegram-collector", editable = "tools/telegram_collector" },
 ]
 
 [[package]]
@@ -2927,6 +2932,23 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
+    { name = "ttw-core", editable = "." },
+]
+
+[[package]]
+name = "ttw-telegram-collector"
+version = "0.1.0"
+source = { editable = "tools/telegram_collector" }
+dependencies = [
+    { name = "click" },
+    { name = "lxml" },
+    { name = "ttw-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "lxml", specifier = ">=5.0" },
     { name = "ttw-core", editable = "." },
 ]
 

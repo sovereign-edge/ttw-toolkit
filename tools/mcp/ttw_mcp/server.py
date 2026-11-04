@@ -18,6 +18,7 @@ All timestamps are UTC. Every fetch is stored as evidence (raw bytes, SHA-256, e
 text) under the toolkit's data directory; nothing is retried aggressively and sites that
 refuse automated access are recorded as refusals, not worked around. Reports are Markdown.
 Tools are grouped by prefix: archive_ (was a page edited?), bsky_ (Bluesky monitoring),
+telegram_ (public Telegram channel previews: posts, views over time, edits, removals; no account),
 watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
 credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
 mutation ledger; candidates for human verification, not findings), search/story_ (full-text
@@ -35,7 +36,7 @@ TOOLS: list[tuple[Callable, str]] = [
     ),
     (
         tools.reports_list,
-        "List the Markdown reports written by the tools, optionally for one tool (archiver, bsky-monitor, official-watch, reddit-collector, propagation-tracer).",
+        "List the Markdown reports written by the tools, optionally for one tool (archiver, bsky-monitor, telegram-collector, official-watch, reddit-collector, propagation-tracer, citation-tracer, story).",
     ),
     (tools.report_read, "Read one report by tool and file name, as written."),
     (
@@ -90,6 +91,38 @@ TOOLS: list[tuple[Callable, str]] = [
     (
         tools.bsky_digest,
         "Markdown digest for a set and window: new posts by term, top ten, watched accounts, movers, posts-per-hour sparkline. Also written to reports.",
+    ),
+    (
+        tools.telegram_watchlist,
+        "Show Telegram watchlist sets: public channels (with title or standing error) and keyword terms.",
+    ),
+    (
+        tools.telegram_add_channel,
+        "Add a public Telegram channel (@name, name or t.me URL) to a named set; its web preview is read once (title, counters and the newest posts stored). Channels without a public preview are added with the error recorded.",
+    ),
+    (
+        tools.telegram_add_term,
+        "Add a keyword query (quoted phrases and words, all must occur) to a named Telegram set; posts from every watched channel are matched against it on pull.",
+    ),
+    (
+        tools.telegram_pull,
+        "Read the watched channels' public previews back to the window start (since like 24h, 7d): stores posts, views over time, subscriber counts, edits (old and new text) and posts no longer shown. No account or API key; refusals are recorded.",
+    ),
+    (
+        tools.telegram_search,
+        "Search inside one public Telegram channel with the preview's own search (?q=) and store what it returns; reaches older posts than a pull window.",
+    ),
+    (
+        tools.telegram_post,
+        "Capture one Telegram post (channel/123 or a t.me URL) through its embed view and report whether it is new, seen before, or edited since last seen.",
+    ),
+    (
+        tools.telegram_posts,
+        "Stored Telegram posts newest first with latest views, forwards, edit and removal flags and matched terms; filter by set, window (24h, 7d) and channel.",
+    ),
+    (
+        tools.telegram_digest,
+        "Telegram digest for a set and window: channels with subscriber change, posts per hour, new posts by term, top by views, forwarded-from sources, edited posts, posts no longer shown, movers. Also written to reports.",
     ),
     (
         tools.watch_sources,

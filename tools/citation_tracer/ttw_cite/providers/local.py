@@ -1,7 +1,7 @@
 """Candidates from what the toolkit already holds. No network.
 
-Sources: Bluesky and Reddit posts whose text mentions an origin (their linked article
-URLs, never the posts themselves), propagation pickups of any case with a matching
+Sources: Bluesky, Telegram and Reddit posts whose text mentions an origin (their linked
+article URLs, never the posts themselves), propagation pickups of any case with a matching
 origin, archiver tracked URLs and official-watch items whose captured text mentions an
 origin, and full-text search hits for the headline and the outlet attribution phrases.
 Every candidate records which item pointed to it in its query field.
@@ -65,6 +65,37 @@ def embed_urls(embed_json: str | None) -> list[str]:
     return out
 
 
+def _link_preview(media_json: str | None) -> dict:
+    try:
+        media = json.loads(media_json or "{}")
+    except json.JSONDecodeError:
+        return {}
+    lp = (media or {}).get("link_preview") if isinstance(media, dict) else None
+    return lp if isinstance(lp, dict) else {}
+
+
+def telegram_urls(text: str | None, links_json: str | None, media_json: str | None) -> list[str]:
+    """URLs a Telegram post points at: in its text, its anchors, and its link preview."""
+    out: list[str] = list(urls_in_text(text))
+    try:
+        links = json.loads(links_json or "[]")
+    except json.JSONDecodeError:
+        links = []
+    for link in links if isinstance(links, list) else []:
+        if isinstance(link, dict) and isinstance(link.get("url"), str):
+            out.append(link["url"])
+    lp = _link_preview(media_json)
+    if isinstance(lp.get("url"), str):
+        out.append(lp["url"])
+    seen: set[str] = set()
+    unique = []
+    for u in out:
+        if u.startswith("http") and u not in seen:
+            seen.add(u)
+            unique.append(u)
+    return unique
+
+
 class LocalProvider:
     name = NAME
     sink = None
@@ -108,6 +139,7 @@ class LocalProvider:
 
         for label, fn in (
             ("bsky_posts", self._bsky),
+            ("telegram_posts", self._telegram),
             ("reddit_posts", self._reddit),
             ("trace_pickups", self._pickups),
             ("tracked_urls", self._tracked),
@@ -139,6 +171,22 @@ class LocalProvider:
                 continue
             for url in urls_in_text(r["text"]) + embed_urls(r["embed_json"]):
                 add(url, f"bsky_post {r['uri']} ({why})", first_seen_utc=r["created_at"])
+
+    def _telegram(self, origins, add) -> None:
+        rows = self.conn.execute(
+            "SELECT ref, text, links_json, media_json, posted_at FROM telegram_posts"
+        ).fetchall()
+        for r in rows:
+            urls = telegram_urls(r["text"], r["links_json"], r["media_json"])
+            blob = (r["text"] or "") + "\n" + "\n".join(urls)
+            lp = _link_preview(r["media_json"])
+            if lp:
+                blob += "\n" + " ".join(str(v) for v in lp.values() if v)
+            why = mentions(blob, origins)
+            if not why:
+                continue
+            for url in urls:
+                add(url, f"telegram_post {r['ref']} ({why})", first_seen_utc=r["posted_at"])
 
     def _reddit(self, origins, add) -> None:
         rows = self.conn.execute(
@@ -253,6 +301,15 @@ class LocalProvider:
             if row is None:
                 return []
             return [(u, when) for u in urls_in_text(row["text"]) + embed_urls(row["embed_json"])]
+        if hit.kind == "telegram_post":
+            row = self.conn.execute(
+                "SELECT text, links_json, media_json FROM telegram_posts WHERE ref = ?", (hit.ref,)
+            ).fetchone()
+            if row is None:
+                return []
+            return [
+                (u, when) for u in telegram_urls(row["text"], row["links_json"], row["media_json"])
+            ]
         if hit.kind == "reddit_post":
             row = self.conn.execute(
                 "SELECT url, selftext, is_self FROM reddit_posts WHERE id = ?", (hit.ref,)

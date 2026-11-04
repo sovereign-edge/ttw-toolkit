@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ttw_cite.providers.local import LocalProvider, embed_urls, mentions
+from ttw_cite.providers.local import LocalProvider, embed_urls, mentions, telegram_urls
 from ttw_story import MIGRATIONS as STORY_MIGRATIONS
 from ttw_story.search import Search
 from ttw_trace.core import MIGRATIONS as TRACE_MIGRATIONS
@@ -17,6 +17,7 @@ from .conftest import GIZMODO, NOW, ORIGIN, origin_info
 BSKY_MIGRATIONS = Path(__import__("ttw_bsky.core", fromlist=["MIGRATIONS"]).MIGRATIONS)
 REDDIT_MIGRATIONS = Path(__import__("ttw_reddit.core", fromlist=["MIGRATIONS"]).MIGRATIONS)
 WATCH_MIGRATIONS = Path(__import__("ttw_watch.core", fromlist=["MIGRATIONS"]).MIGRATIONS)
+TELEGRAM_MIGRATIONS = Path(__import__("ttw_telegram.core", fromlist=["MIGRATIONS"]).MIGRATIONS)
 
 
 def _seed(data_dir: Path):
@@ -262,3 +263,58 @@ def test_local_provider_on_empty_database(data_dir):
     out = LocalProvider(conn, data_dir).discover([origin_info()], 14, ["en"], NOW)
     assert out.candidates == [] and out.errors == [] and out.searches == []
     conn.close()
+
+
+def test_local_provider_scans_telegram_posts(data_dir):
+    conn = _seed(data_dir)
+    store.migrate(conn, [TELEGRAM_MIGRATIONS])
+    links = json.dumps([{"url": "https://pickup-c.test/hotline-explainer", "text": "explainer"}])
+    media = json.dumps({"link_preview": {"url": "https://pickup-d.test/preview", "title": "x"}})
+    conn.executemany(
+        "INSERT INTO telegram_posts(ref, channel, post_id, posted_at, text, links_json, media_json, "
+        "first_seen_at, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                "kanal/1",
+                "kanal",
+                1,
+                "2026-09-19T04:00:00Z",
+                "Read the CNN piece " + ORIGIN + " and the pickup https://pickup-e.test/in-text",
+                links,
+                media,
+                "2026-09-19T04:00:00Z",
+                "2026-09-19T04:00:00Z",
+            ),
+            (
+                "kanal/2",
+                "kanal",
+                2,
+                "2026-09-19T05:00:00Z",
+                "Weather today https://weather.test/kanal",
+                None,
+                None,
+                "2026-09-19T05:00:00Z",
+                "2026-09-19T05:00:00Z",
+            ),
+        ],
+    )
+    conn.commit()
+    o = origin_info()
+    out = LocalProvider(conn, data_dir).discover([o], 14, ["en"], NOW)
+    by_url = {c.url: c for c in out.candidates}
+    for url in (
+        "https://pickup-c.test/hotline-explainer",
+        "https://pickup-d.test/preview",
+        "https://pickup-e.test/in-text",
+    ):
+        assert by_url[url].query == "telegram_post kanal/1 (url)", url
+        assert by_url[url].first_seen_utc == "2026-09-19T04:00:00Z"
+    assert not any("weather.test/kanal" in u for u in by_url)
+    scans = {s.query: s.hits for s in out.searches}
+    assert scans["scan telegram_posts"] == 3
+    assert telegram_urls("see https://a.test/x", links, media) == [
+        "https://a.test/x",
+        "https://pickup-c.test/hotline-explainer",
+        "https://pickup-d.test/preview",
+    ]
+    assert telegram_urls(None, "not json", None) == []
