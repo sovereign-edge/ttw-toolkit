@@ -450,7 +450,8 @@ def _reddit(fixtures: bool = False):
         client = FixtureClient(
             Path(ttw_reddit.__file__).resolve().parent.parent / "tests" / "fixtures" / "reddit"
         )
-    return RedditCollector(conn=_conn(), client=client, data_dir=paths.data_dir())
+    now = client.now if client is not None else None  # fixture mode runs on its own clock
+    return RedditCollector(conn=_conn(), client=client, data_dir=paths.data_dir(), now=now)
 
 
 def reddit_status() -> str:

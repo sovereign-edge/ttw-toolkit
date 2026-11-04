@@ -61,7 +61,8 @@ def _guarded(fn: Callable[[], None]) -> None:
 def main(ctx: click.Context, fixtures: Path | None, request_cap: int) -> None:
     """Collect Reddit threads and searches with score snapshots and anonymised reports."""
     client = FixtureClient(fixtures) if fixtures else None
-    rc = RedditCollector(client=client, request_cap=request_cap)
+    now = client.now if client is not None else None  # fixture mode runs on its own clock
+    rc = RedditCollector(client=client, request_cap=request_cap, now=now)
     if client is not None:
         # fixture snapshots advance per fetch; carry the count across invocations
         client.prime(rc.thread_capture_counts())

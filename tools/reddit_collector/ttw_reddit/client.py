@@ -13,11 +13,11 @@ import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from ttw_core.timeutil import parse_dt, utcnow
+from ttw_core.timeutil import parse_dt
 
 REGISTER_URL = "https://www.reddit.com/prefs/apps"
 REQUIRED_VARS = ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USER_AGENT")
@@ -239,6 +239,11 @@ def _depth_ok(depth: str | int, value: int) -> bool:
 # fixture client ----------------------------------------------------------------------
 
 
+# The fixture threads carry fixed September 2026 timestamps. Fixture mode runs on this
+# clock unless one is injected, so "--since 7d" keeps finding them after that week.
+FIXTURE_NOW = datetime(2026, 9, 23, 12, 0, 0, tzinfo=UTC)
+
+
 class FixtureClient:
     """Serve submissions from JSON files: <id>.json, <id>.2.json, <id>.3.json are snapshots.
 
@@ -261,14 +266,14 @@ class FixtureClient:
         self,
         directory: Path | str,
         counter: RequestCounter | None = None,
-        now: Callable[[], datetime] = utcnow,
+        now: Callable[[], datetime] | None = None,
         snapshot: int | None = None,
     ) -> None:
         self.directory = Path(directory)
         if not self.directory.is_dir():
             raise FileNotFoundError(f"fixture directory not found: {self.directory}")
         self.counter = counter or RequestCounter()
-        self._now = now
+        self._now = now or (lambda: FIXTURE_NOW)
         self._pinned = snapshot
         self._snapshots: dict[str, list[Path]] = {}
         self._fetches: dict[str, int] = {}
@@ -281,6 +286,10 @@ class FixtureClient:
             self._snapshots.setdefault(post_id.lower(), []).append(path)
         for paths in self._snapshots.values():
             paths.sort(key=lambda p: int(p.name.split(".")[1]) if p.name.count(".") == 2 else 1)
+
+    def now(self) -> datetime:
+        """The clock this client filters on; a collector in fixture mode shares it."""
+        return self._now()
 
     def describe(self) -> str:
         return f"fixture client: {self.directory} ({len(self._snapshots)} submissions)"

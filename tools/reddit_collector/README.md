@@ -176,6 +176,10 @@ changing scores and new comments. The CLI carries that count across invocations 
 counting thread snapshots already in the database. The fixture search matches every
 quoted phrase and word of the query against title plus selftext, honours the
 subreddit list and the time filter, and orders by score.
+Fixture mode runs on a fixed clock (`FIXTURE_NOW`, 2026-09-23 12:00 UTC, the day the
+threads were written) rather than the wall clock, and the collector shares it, so
+`--since 7d` keeps matching the sample threads and their capture timestamps stay
+visibly sample data.
 
 ## Python API
 
