@@ -13,6 +13,8 @@ from ttw_archiver import TOOL
 from ttw_archiver import wayback as wb
 from ttw_archiver.textdiff import CHANGE_THRESHOLD, compare
 from ttw_core import extract, paths, report, store
+from ttw_core.browser import BrowserFetcher, RenderResult
+from ttw_core.browser import availability as browser_availability
 from ttw_core.fetch import Fetcher, FetchResult, default_fetcher
 from ttw_core.timeutil import is_due, iso_z, now_iso, parse_interval, utcnow
 
@@ -22,6 +24,14 @@ MANUAL_IMPORT_HINT = (
     "Manual capture: open the page in a browser, save it as HTML (complete page), then run\n"
     "  ttw-archive import <saved.html> --url {url}"
 )
+BROWSER_HINT = (
+    "Thin text ({chars} chars): the page may render client-side. A headless browser capture "
+    "stores the rendered DOM and a screenshot:\n  ttw-archive capture {ref} --browser"
+)
+# archiver_captures.kind values that carry the page as served or rendered (not a refusal,
+# an error, or the screenshot that accompanies a browser capture).
+FETCH_KINDS = ("fetch", "browser")
+THIN_TEXT_CHARS = 200
 
 
 @dataclass
@@ -36,10 +46,17 @@ class CaptureOutcome:
     diff_id: int | None = None
     changed: bool | None = None
     instruction: str | None = None
+    text_chars: int | None = None
+    screenshot_capture_id: int | None = None
 
     @property
     def blocked(self) -> bool:
         return self.kind == "refusal"
+
+    @property
+    def fetched(self) -> bool:
+        """True for a capture that holds the page (plain fetch or browser render)."""
+        return self.kind in FETCH_KINDS
 
 
 class Archiver:
@@ -50,11 +67,13 @@ class Archiver:
         data_dir: Path | None = None,
         now: datetime | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        browser: BrowserFetcher | None = None,
     ) -> None:
         self.data_dir = data_dir or paths.data_dir()
         self.conn = conn or store.connect(self.data_dir / "ttw.db")
         store.migrate(self.conn, [MIGRATIONS])
         self._fetcher = fetcher
+        self._browser = browser
         self._now = now
         self._sleep = sleep  # SPN2 job polling waits go through this (tests pass a no-op)
 
@@ -63,6 +82,13 @@ class Archiver:
         if self._fetcher is None:
             self._fetcher = default_fetcher()
         return self._fetcher
+
+    @property
+    def browser(self) -> BrowserFetcher:
+        """The headless browser, sharing the fetcher's robots cache and rate limiter."""
+        if self._browser is None:
+            self._browser = BrowserFetcher(fetcher=self.fetcher, now=self.now)
+        return self._browser
 
     def now(self) -> datetime:
         return self._now or utcnow()
@@ -84,16 +110,22 @@ class Archiver:
         return row
 
     def track(
-        self, url: str, label: str | None = None, every: str | int | None = None
+        self,
+        url: str,
+        label: str | None = None,
+        every: str | int | None = None,
+        browser: bool | None = None,
     ) -> sqlite3.Row:
-        """Insert or update a tracked URL. Idempotent on URL."""
+        """Insert or update a tracked URL. Idempotent on URL. browser=True makes every
+        capture of it a headless browser render (for client-side sites); None leaves the
+        setting as it is."""
         interval = parse_interval(every) if isinstance(every, str) else every
         existing = self.resolve(url)
         if existing is None:
             self.conn.execute(
-                "INSERT INTO tracked_urls(url, label, interval_seconds, created_at) "
-                "VALUES (?,?,?,?)",
-                (url, label, interval, iso_z(self.now())),
+                "INSERT INTO tracked_urls(url, label, interval_seconds, created_at, browser) "
+                "VALUES (?,?,?,?,?)",
+                (url, label, interval, iso_z(self.now()), int(bool(browser))),
             )
         else:
             if label is not None:
@@ -105,15 +137,25 @@ class Archiver:
                     "UPDATE tracked_urls SET interval_seconds = ? WHERE id = ?",
                     (interval, existing["id"]),
                 )
+            if browser is not None:
+                self.conn.execute(
+                    "UPDATE tracked_urls SET browser = ? WHERE id = ?",
+                    (int(browser), existing["id"]),
+                )
         self.conn.commit()
         return self.resolve(url)
 
     def add(
-        self, url: str, label: str | None = None, every: str | None = None
+        self,
+        url: str,
+        label: str | None = None,
+        every: str | None = None,
+        browser: bool = False,
     ) -> tuple[sqlite3.Row, CaptureOutcome, wb.Snapshot | None]:
-        """Register (idempotent), capture now, record the earliest existing Wayback snapshot."""
-        tracked = self.track(url, label, every)
-        outcome = self.capture(tracked)
+        """Register (idempotent), capture now, record the earliest existing Wayback snapshot.
+        browser=True renders in a headless browser now and on every scheduled capture."""
+        tracked = self.track(url, label, every, browser=True if browser else None)
+        outcome = self.capture(tracked, browser=browser or None)
         earliest = self.wayback_earliest(tracked)
         return tracked, outcome, earliest
 
@@ -121,14 +163,16 @@ class Archiver:
         sql = """
             SELECT t.*,
                    (SELECT COUNT(*) FROM archiver_captures ac
-                     WHERE ac.tracked_id = t.id) AS n_captures,
+                     WHERE ac.tracked_id = t.id AND ac.kind != 'screenshot') AS n_captures,
                    (SELECT COUNT(*) FROM text_diffs d
                      WHERE d.tracked_id = t.id AND d.changed = 1) AS n_changed,
                    (SELECT c.status FROM archiver_captures ac
                      JOIN captures c ON c.id = ac.capture_id
-                     WHERE ac.tracked_id = t.id ORDER BY c.id DESC LIMIT 1) AS last_status,
+                     WHERE ac.tracked_id = t.id AND ac.kind != 'screenshot'
+                     ORDER BY c.id DESC LIMIT 1) AS last_status,
                    (SELECT ac.kind FROM archiver_captures ac
-                     WHERE ac.tracked_id = t.id ORDER BY ac.capture_id DESC LIMIT 1) AS last_kind
+                     WHERE ac.tracked_id = t.id AND ac.kind != 'screenshot'
+                     ORDER BY ac.capture_id DESC LIMIT 1) AS last_kind
             FROM tracked_urls t ORDER BY t.id
         """
         rows = self.conn.execute(sql).fetchall()
@@ -151,7 +195,8 @@ class Archiver:
 
     def captures_for(self, tracked_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
-            """SELECT c.*, ac.kind FROM captures c JOIN archiver_captures ac ON ac.capture_id = c.id
+            """SELECT c.*, ac.kind, ac.parent_capture_id FROM captures c
+               JOIN archiver_captures ac ON ac.capture_id = c.id
                WHERE ac.tracked_id = ? ORDER BY c.captured_at, c.id""",
             (tracked_id,),
         ).fetchall()
@@ -186,6 +231,7 @@ class Archiver:
         kind: str,
         note: str | None,
         extract_text: bool,
+        parent_capture_id: int | None = None,
     ) -> CaptureOutcome:
         raw_abs = store.raw_path_for(TOOL, sha256, ext, captured_at, self.data_dir)
         store.write_raw(raw_abs, body)
@@ -216,12 +262,14 @@ class Archiver:
             ),
         )
         self.conn.execute(
-            "INSERT INTO archiver_captures(capture_id, tracked_id, kind) VALUES (?,?,?)",
-            (capture_id, tracked["id"], kind),
+            "INSERT INTO archiver_captures(capture_id, tracked_id, kind, parent_capture_id) "
+            "VALUES (?,?,?,?)",
+            (capture_id, tracked["id"], kind, parent_capture_id),
         )
-        if kind != "manual_import":
+        if kind not in ("manual_import", "screenshot"):
             # Manual imports may be backdated and are not scheduled work, so they leave
             # the schedule alone; otherwise an old archive copy would make the URL due.
+            # A screenshot shares its browser capture's timestamp, which already counted.
             self.conn.execute(
                 "UPDATE tracked_urls SET last_capture_at = ? WHERE id = ?",
                 (captured_at, tracked["id"]),
@@ -235,6 +283,7 @@ class Archiver:
             status=status,
             sha256=sha256,
             note=note,
+            text_chars=len(text) if text is not None else None,
         )
         if text is not None:
             prev = self._previous_text_capture(tracked["id"], capture_id)
@@ -243,8 +292,13 @@ class Archiver:
                 outcome.diff_id, outcome.changed = d["id"], bool(d["changed"])
         return outcome
 
-    def capture(self, ref: sqlite3.Row | str | int) -> CaptureOutcome:
+    def capture(self, ref: sqlite3.Row | str | int, browser: bool | None = None) -> CaptureOutcome:
+        """Capture now. browser=None follows the tracked URL's setting; True renders in a
+        headless browser for this capture only; False forces a plain fetch."""
         tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
+        use_browser = bool(tracked["browser"]) if browser is None else browser
+        if use_browser:
+            return self._capture_browser(tracked)
         url = tracked["url"]
         result: FetchResult = self.fetcher.get(url)
         if result.refused or result.blocked:
@@ -274,6 +328,67 @@ class Archiver:
             extract_text=extract_text,
         )
         outcome.instruction = instruction
+        if (
+            kind == "fetch"
+            and outcome.text_chars is not None
+            and outcome.text_chars < THIN_TEXT_CHARS
+            and browser_availability().ok
+        ):
+            outcome.instruction = BROWSER_HINT.format(chars=outcome.text_chars, ref=tracked["id"])
+        return outcome
+
+    def _capture_browser(self, tracked: sqlite3.Row) -> CaptureOutcome:
+        """Render the page in a headless browser: the DOM as rendered becomes a capture of
+        kind browser (text extracted and diffed like a fetch); the full-page PNG becomes a
+        second capture of kind screenshot, linked by parent_capture_id. Refusals and engine
+        failures are recorded like their plain-fetch counterparts."""
+        url = tracked["url"]
+        r: RenderResult = self.browser.render(url)
+        if r.refused or r.blocked:
+            kind, note = "refusal", f"refused: {r.reason} (browser)"
+            instruction = MANUAL_IMPORT_HINT.format(url=url)
+            extract_text = False
+        elif r.ok:
+            kind, note, instruction, extract_text = "browser", f"browser: {r.engine}", None, True
+        else:
+            kind = "error"
+            note = f"error: {r.error or r.reason or ('HTTP ' + str(r.status))} (browser)"
+            instruction = None
+            extract_text = bool(r.body) and r.status is not None and 200 <= r.status < 300
+        outcome = self._store(
+            tracked,
+            body=r.body,
+            sha256=r.sha256,
+            captured_at=r.captured_at,
+            requested_url=r.requested_url,
+            final_url=r.final_url,
+            status=r.status,
+            headers_json=store.headers_to_json(r.headers) if r.headers else None,
+            ext="html",
+            content_type=r.content_type,
+            kind=kind,
+            note=note,
+            extract_text=extract_text,
+        )
+        outcome.instruction = instruction
+        if r.screenshot:
+            shot = self._store(
+                tracked,
+                body=r.screenshot,
+                sha256=store.sha256_hex(r.screenshot),
+                captured_at=r.captured_at,
+                requested_url=r.requested_url,
+                final_url=r.final_url,
+                status=None,
+                headers_json=store.headers_to_json({"content-type": "image/png"}),
+                ext="png",
+                content_type="image/png",
+                kind="screenshot",
+                note=f"screenshot of capture {outcome.capture_id}: full page, {r.engine}",
+                extract_text=False,
+                parent_capture_id=outcome.capture_id,
+            )
+            outcome.screenshot_capture_id = shot.capture_id
         return outcome
 
     def record_result(
@@ -553,7 +668,8 @@ class Archiver:
             "tracked since": tracked["created_at"],
         }
         counts = {
-            "captures": len(caps),
+            "captures": sum(1 for c in caps if c["kind"] != "screenshot"),
+            "screenshots": sum(1 for c in caps if c["kind"] == "screenshot"),
             "diffs": len(diffs),
             "material changes": sum(1 for d in diffs if d["changed"]),
             "wayback snapshots": len(snaps),

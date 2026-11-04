@@ -40,11 +40,15 @@ TOOLS: list[tuple[Callable, str]] = [
     (tools.report_read, "Read one report by tool and file name, as written."),
     (
         tools.archive_add,
-        "Track a URL: capture it now (raw bytes, SHA-256, extracted text), record its earliest Wayback snapshot, optionally re-capture on an interval like 6h.",
+        "Track a URL: capture it now (raw bytes, SHA-256, extracted text), record its earliest Wayback snapshot, optionally re-capture on an interval like 6h. browser=true renders it in a headless browser (DOM plus screenshot) now and on every scheduled capture, for client-side sites.",
     ),
     (
         tools.archive_capture,
-        "Capture a tracked URL now (by exact URL or numeric id) and diff its text against the previous capture.",
+        "Capture a tracked URL now (by exact URL or numeric id) and diff its text against the previous capture. browser=true renders it in a headless browser for this capture (rendered DOM plus a full-page screenshot); false forces a plain fetch; omitted follows the URL's setting.",
+    ),
+    (
+        tools.archive_browser,
+        "Whether headless browser captures can run on this machine, how to enable them, and what a browser capture does and does not do.",
     ),
     (
         tools.archive_list,
@@ -139,7 +143,10 @@ TOOLS: list[tuple[Callable, str]] = [
         "Find pickups of a case's story via GDELT (and NewsAPI or MediaCloud if keys are set). terms: one per line, quote exact phrases; langs: comma separated (en, zh, zh-TW).",
     ),
     (tools.trace_add_pickup, "Register a pickup found by hand for a case."),
-    (tools.trace_capture, "Fetch and store every found pickup for a case, recording refusals."),
+    (
+        tools.trace_capture,
+        "Fetch and store every found pickup for a case, recording refusals. browser=true renders each pickup in a headless browser (rendered DOM plus screenshot).",
+    ),
     (
         tools.trace_ledger,
         "Build the mutation ledger for a case: additions, omissions, attribution changes, quotes not in origin. A candidate list for human verification, not a finding.",
@@ -192,7 +199,7 @@ TOOLS: list[tuple[Callable, str]] = [
     ),
     (
         tools.cite_capture,
-        "Capture every found candidate through the archiver (existing captures are reused, refusals recorded with import instructions).",
+        "Capture every found candidate through the archiver (existing captures are reused, refusals recorded with import instructions). browser=true renders each candidate in a headless browser (rendered DOM plus screenshot).",
     ),
     (
         tools.cite_analyse,

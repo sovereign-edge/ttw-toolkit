@@ -21,7 +21,7 @@ That starts the server on http://127.0.0.1:8765/ and opens a browser tab. Option
 | Page | What it does |
 | --- | --- |
 | Dashboard | Counts across tools, recent jobs, latest reports. |
-| Archiver | Track URLs, capture, run due captures, upload a browser-saved copy, submit to Wayback, view diffs, write reports. |
+| Archiver | Track URLs, capture (plain or in a headless browser with a screenshot), run due captures, upload a browser-saved copy, submit to Wayback, view diffs, write reports. |
 | Bluesky | Watchlist sets (terms and accounts), pull, engagement snapshot, thread capture, digest, stored posts with engagement. |
 | Official sources | Sources with enable/disable and verification state, alert rules, run, new items, alert hits, failures, pair check for language editions, digest. |
 | Reddit | Credentials status, search (live or fixtures), thread fetch, tracked threads with score history, comment trees, anonymised or named reports, digest. |

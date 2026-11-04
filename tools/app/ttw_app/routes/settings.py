@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 
 from ttw_app.deps import data_dir, render, utc_now_label
 from ttw_core import USER_AGENT
+from ttw_core.browser import availability as browser_availability
 from ttw_core.fetch import DEFAULT_INTERVAL
 
 router = APIRouter()
@@ -63,6 +64,7 @@ def settings_page(request: Request):
         raw_count=len(raw_files),
         raw_size=_human(sum(p.stat().st_size for p in raw_files)),
         user_agent=USER_AGENT,
+        browser=str(browser_availability()),
         rate=DEFAULT_INTERVAL,
         time_label=utc_now_label(),
         creds=[(var, tool, bool(os.environ.get(var))) for var, tool in CREDS],

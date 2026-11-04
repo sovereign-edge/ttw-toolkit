@@ -7,10 +7,12 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 
 from ttw_app.deps import data_dir, get_conn, redirect, render
 from ttw_app.jobs import JobContext
 from ttw_core import store
+from ttw_core.browser import availability as browser_availability
 from ttw_core.timeutil import format_interval, parse_interval
 
 router = APIRouter(prefix="/archiver")
@@ -54,8 +56,10 @@ def add(
     url: str = Form(...),
     label: str = Form(""),
     every: str = Form(""),
+    browser: str = Form(""),
 ):
     url = url.strip()
+    use_browser = browser.strip().lower() in ("1", "on", "true", "yes")
     if not url.startswith(("http://", "https://")):
         return redirect("/archiver", err="URL must start with http:// or https://")
     if every.strip():
@@ -67,9 +71,9 @@ def add(
     def job(ctx: JobContext) -> str:
         arch = _archiver(ctx.conn)
         tracked, outcome, earliest = arch.add(
-            url, label=label.strip() or None, every=every.strip() or None
+            url, label=label.strip() or None, every=every.strip() or None, browser=use_browser
         )
-        ctx.log(f"tracked #{tracked['id']} {url}")
+        ctx.log(f"tracked #{tracked['id']} {url}" + (" (browser)" if tracked["browser"] else ""))
         ctx.log(_describe(outcome))
         if outcome.instruction:
             ctx.log(outcome.instruction)
@@ -81,7 +85,7 @@ def add(
         return _describe(outcome)
 
     job_id = request.app.state.runner.submit(
-        TOOL, "add", job, {"url": url, "label": label, "every": every}
+        TOOL, "add", job, {"url": url, "label": label, "every": every, "browser": use_browser}
     )
     return redirect("/archiver", msg=f"Capturing {url} in job {job_id}.")
 
@@ -139,6 +143,53 @@ def capture(request: Request, tracked_id: int):
 
     job_id = request.app.state.runner.submit(TOOL, "capture", job, {"tracked_id": tracked_id})
     return redirect(f"/archiver/{tracked_id}", msg=f"Capture queued as job {job_id}.")
+
+
+@router.post("/{tracked_id}/capture-browser")
+def capture_browser(request: Request, tracked_id: int):
+    a = browser_availability()
+    if not a.ok:
+        return redirect(f"/archiver/{tracked_id}", err=f"Headless browser {a}")
+
+    def job(ctx: JobContext) -> str:
+        arch = _archiver(ctx.conn)
+        o = arch.capture(tracked_id, browser=True)
+        ctx.log(_describe(o))
+        if o.screenshot_capture_id:
+            ctx.log(f"screenshot stored as capture {o.screenshot_capture_id}")
+        if o.instruction:
+            ctx.log(o.instruction)
+        return _describe(o)
+
+    job_id = request.app.state.runner.submit(
+        TOOL, "capture-browser", job, {"tracked_id": tracked_id}
+    )
+    return redirect(f"/archiver/{tracked_id}", msg=f"Browser capture queued as job {job_id}.")
+
+
+_MEDIA = {
+    "html": "text/html; charset=utf-8",
+    "png": "image/png",
+    "txt": "text/plain; charset=utf-8",
+}
+
+
+@router.get("/capture/{capture_id}/file")
+def capture_file(capture_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    """Serve a capture's raw file as stored (a screenshot, or the HTML itself)."""
+    row = conn.execute(
+        "SELECT raw_path FROM captures WHERE id = ? AND tool = ?", (capture_id, TOOL)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "no such archiver capture")
+    base = data_dir().resolve()
+    path = (base / row["raw_path"]).resolve()
+    if not str(path).startswith(str(base)) or not path.is_file():
+        raise HTTPException(404, "raw file missing")
+    ext = path.suffix.lstrip(".").lower()
+    return FileResponse(
+        str(path), media_type=_MEDIA.get(ext, "application/octet-stream"), filename=path.name
+    )
 
 
 @router.post("/{tracked_id}/wayback")

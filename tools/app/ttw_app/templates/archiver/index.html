@@ -9,6 +9,7 @@
   <div><label>URL</label><input type="url" name="url" class="wide" required placeholder="https://"></div>
   <div><label>Label</label><input type="text" name="label" placeholder="short-name"></div>
   <div><label>Re-capture every</label><input type="text" name="every" placeholder="6h" style="min-width:90px"></div>
+  <div><label>Browser</label><label title="Render in a headless browser now and on every scheduled capture (client-side sites); stores the rendered DOM and a screenshot"><input type="checkbox" name="browser" value="1"> render</label></div>
   <div><button type="submit">Add and capture</button></div>
 </form>
 </div>
@@ -27,11 +28,11 @@
 <td><a href="/archiver/{{ r.id }}">{{ r.id }}</a></td>
 <td class="wrap"><a href="/archiver/{{ r.id }}">{{ r.url }}</a></td>
 <td>{{ r.label or '' }}</td>
-<td>{{ format_interval(r.interval_seconds) if r.interval_seconds else 'manual' }}{% if r.id in due %} <span class="tag warn">due</span>{% endif %}</td>
+<td>{{ format_interval(r.interval_seconds) if r.interval_seconds else 'manual' }}{% if r.browser %} <span class="tag" title="rendered in a headless browser on every capture">browser</span>{% endif %}{% if r.id in due %} <span class="tag warn">due</span>{% endif %}</td>
 <td class="num">{{ r.n_captures }}</td>
 <td class="num">{% if r.n_changed %}<span class="tag bad">{{ r.n_changed }}</span>{% else %}0{% endif %}</td>
 <td class="mono">{{ r.last_capture_at or '' }}</td>
-<td>{% if r.last_kind %}<span class="tag {{ 'ok' if r.last_kind in ('fetch','manual_import') else 'warn' }}">{{ r.last_kind }}</span>{% endif %}</td>
+<td>{% if r.last_kind %}<span class="tag {{ 'ok' if r.last_kind in ('fetch','browser','screenshot','manual_import') else 'warn' }}">{{ r.last_kind }}</span>{% endif %}</td>
 </tr>
 {% endfor %}
 </table>

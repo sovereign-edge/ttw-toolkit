@@ -8,6 +8,7 @@ import click
 
 from ttw_archiver import __version__
 from ttw_archiver.core import Archiver, CaptureOutcome
+from ttw_core.browser import availability as browser_availability
 from ttw_core.timeutil import format_interval, parse_interval
 
 
@@ -35,13 +36,22 @@ def main(ctx: click.Context) -> None:
 @click.argument("url")
 @click.option("--label", default=None, help="Short label used in listings and report filenames.")
 @click.option("--every", default=None, help="Re-capture interval for 'run', e.g. 6h, 30m, 2d.")
+@click.option(
+    "--browser",
+    is_flag=True,
+    help="Render in a headless browser now and on every scheduled capture (client-side sites).",
+)
 @click.pass_obj
-def add(arch: Archiver, url: str, label: str | None, every: str | None) -> None:
+def add(arch: Archiver, url: str, label: str | None, every: str | None, browser: bool) -> None:
     """Register a URL, capture it now, and record its earliest Wayback snapshot."""
     if every:
         parse_interval(every)
-    tracked, outcome, earliest = arch.add(url, label=label, every=every)
-    click.echo(f"tracked #{tracked['id']} {url}" + (f" every {every}" if every else ""))
+    tracked, outcome, earliest = arch.add(url, label=label, every=every, browser=browser)
+    click.echo(
+        f"tracked #{tracked['id']} {url}"
+        + (f" every {every}" if every else "")
+        + (" (browser)" if tracked["browser"] else "")
+    )
     _echo_outcome(outcome)
     if earliest:
         click.echo(f"earliest wayback: {earliest.archived_at} {earliest.archive_url}")
@@ -52,9 +62,23 @@ def add(arch: Archiver, url: str, label: str | None, every: str | None) -> None:
 @main.command()
 @click.argument("ref")
 @click.pass_obj
-def capture(arch: Archiver, ref: str) -> None:
+@click.option(
+    "--browser/--no-browser",
+    default=None,
+    help="Render in a headless browser for this capture (default: the URL's own setting).",
+)
+def capture(arch: Archiver, ref: str, browser: bool | None) -> None:
     """Capture a tracked URL (by URL or id) now."""
-    _echo_outcome(arch.capture(ref))
+    _echo_outcome(arch.capture(ref, browser=browser))
+
+
+@main.command()
+def browser() -> None:
+    """Say whether headless browser captures can run here, and how to enable them."""
+    a = browser_availability()
+    click.echo(f"headless browser: {a}")
+    if not a.ok:
+        raise SystemExit(1)
 
 
 @main.command()

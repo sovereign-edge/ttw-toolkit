@@ -26,7 +26,7 @@ quit and reopen Claude:
 ```
 
 After the restart, the connector appears under Settings, Connectors (or the tools
-menu in a chat) as "ttw-toolkit" with 68 tools. Ask things like "was the CNN AI ship
+menu in a chat) as "ttw-toolkit" with 69 tools. Ask things like "was the CNN AI ship
 article edited after publication?", "pull the ship-story set from Bluesky for the last
 day and give me the digest", or "run the official sources and tell me if anything
 matched".
@@ -41,7 +41,7 @@ above. Never use the publication's own accounts.
 | Prefix | Tools |
 | --- | --- |
 | status | `toolkit_status`, `reports_list`, `report_read` |
-| archive_ | `add`, `capture`, `list`, `diff`, `wayback`, `import`, `run_due`, `report` |
+| archive_ | `add`, `capture`, `list`, `diff`, `wayback`, `import`, `run_due`, `report`, `browser` (`add` and `capture` take `browser=true` for a headless browser render) |
 | bsky_ | `watchlist`, `add_term`, `add_account`, `pull`, `snapshot`, `thread`, `posts`, `digest` |
 | watch_ | `sources`, `run`, `alert_rules`, `add_alert`, `alert_hits`, `items`, `pair_check`, `digest` |
 | reddit_ | `status`, `search`, `thread`, `track`, `run`, `report`, `digest` (all accept `fixtures=true` for sample data) |

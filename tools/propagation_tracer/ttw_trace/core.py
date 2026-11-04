@@ -209,7 +209,13 @@ class Tracer:
                FROM trace_cases c ORDER BY c.id"""
         ).fetchall()
 
-    def new_case(self, origin_url: str, slug: str, import_file: Path | None = None) -> sqlite3.Row:
+    def new_case(
+        self,
+        origin_url: str,
+        slug: str,
+        import_file: Path | None = None,
+        browser: bool = False,
+    ) -> sqlite3.Row:
         """Register a case (idempotent on slug), capture the origin, extract its claims."""
         case = self.case(slug)
         if case is None:
@@ -232,9 +238,9 @@ class Tracer:
             outcome = self.arch.import_file(import_file, origin_url, label=label)
             capture_id = outcome.capture_id
         else:
-            outcome = self.arch.capture(tracked)
+            outcome = self.arch.capture(tracked, browser=browser or None)
             capture_id = outcome.capture_id
-            if outcome.kind != "fetch":
+            if not outcome.fetched:
                 prev = self._latest_text_capture(tracked["id"])
                 if prev is None:
                     raise OriginRefused(case, ORIGIN_IMPORT_HINT.format(url=origin_url, slug=slug))
@@ -433,8 +439,9 @@ class Tracer:
         )
         self.conn.commit()
 
-    def capture(self, slug: str, limit: int | None = None) -> CaptureSummary:
-        """Fetch every pickup without a capture, through the archiver. Resumable."""
+    def capture(self, slug: str, limit: int | None = None, browser: bool = False) -> CaptureSummary:
+        """Fetch every pickup without a capture, through the archiver. Resumable.
+        browser=True renders each page in a headless browser (DOM plus screenshot)."""
         case = self._require(slug)
         summary = CaptureSummary()
         pending: list[sqlite3.Row] = []
@@ -449,9 +456,9 @@ class Tracer:
             existing = self.arch.resolve(p["url"])
             label = None if existing is not None and existing["label"] else case["slug"]
             tracked = self.arch.track(p["url"], label=label)
-            outcome = self.arch.capture(tracked)
+            outcome = self.arch.capture(tracked, browser=browser or None)
             self._after_capture(p, outcome.capture_id)
-            if outcome.kind == "fetch":
+            if outcome.fetched:
                 summary.captured += 1
             elif outcome.kind == "refusal":
                 summary.refused += 1

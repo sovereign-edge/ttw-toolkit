@@ -8,6 +8,7 @@ tracked since {{ t.created_at }}, re-capture {{ format_interval(t.interval_secon
 
 <div class="actions">
   <form method="post" action="/archiver/{{ t.id }}/capture" class="inline"><button type="submit">Capture now</button></form>
+  <form method="post" action="/archiver/{{ t.id }}/capture-browser" class="inline"><button type="submit" class="quiet" title="Render in a headless browser: stores the rendered DOM and a full-page screenshot">Capture with browser</button></form>
   <form method="post" action="/archiver/{{ t.id }}/wayback" class="inline"><button type="submit" class="quiet">Submit to Wayback</button></form>
   <form method="post" action="/archiver/{{ t.id }}/report" class="inline"><button type="submit" class="quiet">Write report</button></form>
 </div>
@@ -28,7 +29,7 @@ tracked since {{ t.created_at }}, re-capture {{ format_interval(t.interval_secon
 <tr>
 <td>{{ c.id }}</td><td class="mono">{{ c.captured_at }}</td><td>{{ c.status if c.status is not none else '-' }}</td>
 <td class="mono">{{ c.sha256|short }}</td>
-<td><span class="tag {{ 'ok' if c.kind in ('fetch','manual_import') else 'warn' }}">{{ c.kind }}</span></td>
+<td><span class="tag {{ 'ok' if c.kind in ('fetch','browser','screenshot','manual_import') else 'warn' }}">{{ c.kind }}</span>{% if c.kind in ('screenshot','browser') %} <a href="/archiver/capture/{{ c.id }}/file" target="_blank" class="small">view</a>{% endif %}</td>
 <td>{% if c.id in changed_by_to %}{% if changed_by_to[c.id] %}<span class="tag bad">yes</span>{% else %}no{% endif %}{% elif c.text_path %}<span class="muted">first</span>{% else %}<span class="muted">n/a</span>{% endif %}</td>
 <td>{{ c.lang or '' }}</td><td class="wrap">{{ c.note or '' }}</td>
 </tr>

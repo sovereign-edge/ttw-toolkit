@@ -35,6 +35,18 @@ uv sync --all-packages
 That creates `.venv` with every tool installed in editable mode. Run a tool with
 `uv run ttw-archive ...` or activate the venv and call it directly.
 
+Headless browser captures (the rendered DOM plus a full-page screenshot, for sites
+that build the article client-side) are optional:
+
+```bash
+uv sync --all-packages --extra browser
+uv run ttw-archive browser
+```
+
+Playwright drives the installed Google Chrome. Without one, `uv run playwright install
+chromium` downloads Playwright's own build. `TTW_BROWSER_DISABLED=1` switches browser
+captures off everywhere.
+
 To use everything from one place, start the local web app:
 
 ```bash
@@ -59,6 +71,12 @@ server described in [tools/mcp](tools/mcp/README.md); it runs locally over stdio
 - Per-host rate limit of one request every two seconds by default, a plain user agent
   (`ttw-toolkit/<version> (research; contact via repo)`), and robots.txt is honoured.
   Sites that refuse automated access are recorded as refusals, not retried aggressively.
+- A browser capture is a second kind of capture, not a way around a refusal: it runs
+  under the same robots.txt and rate-limit rules, the browser's user agent carries the
+  toolkit token, a 403 stays a refusal, and nothing renders a refused URL on its own.
+  Unlike a plain fetch it loads the page's scripts and third-party resources, so the
+  hosts a page embeds see a request; `TTW_BROWSER_BLOCK_THIRD_PARTY=1` confines requests
+  to the page's own domain.
 - Idempotent commands, resumable jobs, human-readable Markdown reports under
   `data/reports/<tool>/`, machine output in SQLite.
 - Tests run offline against fixtures. No test touches the network.

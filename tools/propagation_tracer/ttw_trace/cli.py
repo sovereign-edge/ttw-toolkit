@@ -81,11 +81,16 @@ def search(tracer: Tracer, slug: str, terms: tuple[str, ...], langs: str, days: 
 @main.command()
 @click.argument("slug")
 @click.option("--limit", type=int, default=None, help="Capture at most this many pickups.")
+@click.option(
+    "--browser",
+    is_flag=True,
+    help="Render each pickup in a headless browser (rendered DOM plus screenshot).",
+)
 @click.pass_obj
-def capture(tracer: Tracer, slug: str, limit: int | None) -> None:
+def capture(tracer: Tracer, slug: str, limit: int | None, browser: bool) -> None:
     """Fetch and store every pickup not yet captured. Safe to interrupt and rerun."""
     try:
-        s = tracer.capture(slug, limit=limit)
+        s = tracer.capture(slug, limit=limit, browser=browser)
     except LookupError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(

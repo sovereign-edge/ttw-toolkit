@@ -323,6 +323,7 @@ class CitationTracer:
         url: str,
         outlet_aliases: list[str] | None = None,
         import_file: Path | str | None = None,
+        browser: bool = False,
     ) -> sqlite3.Row:
         """Add an origin (idempotent on normalised URL), capture it and extract its outlet,
         headline and publish time. Extra outlet names extend the attribution matcher."""
@@ -366,9 +367,9 @@ class CitationTracer:
             outcome = self.arch.import_file(import_file, url, label=label)
             capture_id = outcome.capture_id
         else:
-            outcome = self.arch.capture(tracked)
+            outcome = self.arch.capture(tracked, browser=browser or None)
             capture_id = outcome.capture_id
-            if outcome.kind != "fetch":
+            if not outcome.fetched:
                 prev = self._latest_text_capture(tracked["id"])
                 if prev is None:
                     if existing is None:
@@ -704,9 +705,10 @@ class CitationTracer:
         )
         self.conn.commit()
 
-    def capture(self, slug: str, limit: int | None = None) -> CaptureSummary:
+    def capture(self, slug: str, limit: int | None = None, browser: bool = False) -> CaptureSummary:
         """Capture every found candidate through the archiver. A URL the archiver already
-        holds with extracted text is reused instead of fetched again. Resumable."""
+        holds with extracted text is reused instead of fetched again. Resumable.
+        browser=True renders each page in a headless browser (DOM plus screenshot)."""
         case = self._require(slug)
         summary = CaptureSummary()
         pending = []
@@ -729,8 +731,8 @@ class CitationTracer:
                     f"reused archiver capture {prev['id']} ({prev['captured_at']}) for {k['url']}"
                 )
                 continue
-            outcome = self.arch.capture(tracked)
-            if outcome.kind == "fetch":
+            outcome = self.arch.capture(tracked, browser=browser or None)
+            if outcome.fetched:
                 self._set_capture(k, tracked["id"], outcome.capture_id, STATUS_CAPTURED)
                 summary.captured += 1
             elif outcome.kind == "refusal":

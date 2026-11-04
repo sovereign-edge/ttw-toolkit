@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ttw_core import USER_AGENT, paths, store
+from ttw_core.browser import availability as browser_availability
 from ttw_core.timeutil import format_interval, parse_interval
 
 # helpers ----------------------------------------------------------------------------
@@ -86,7 +87,8 @@ def toolkit_status() -> str:
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return (
         f"# ttw-toolkit status ({now})\n\n"
-        f"Data directory: {paths.data_dir()}\nUser agent: {USER_AGENT}\n\n"
+        f"Data directory: {paths.data_dir()}\nUser agent: {USER_AGENT}\n"
+        f"Headless browser captures: {browser_availability()}\n\n"
         + _table(["item", "count"], rows)
         + "\n\nCredentials (read from the environment, never stored):\n\n"
         + _table(["variable", "used by", "state"], cred_rows)
@@ -135,12 +137,18 @@ def _outcome_line(o) -> str:
     return line
 
 
-def archive_add(url: str, label: str | None = None, every: str | None = None) -> str:
+def archive_add(
+    url: str, label: str | None = None, every: str | None = None, browser: bool = False
+) -> str:
     if every:
         parse_interval(every)
     arch = _archiver()
-    tracked, outcome, earliest = arch.add(url, label=label, every=every)
-    lines = [f"Tracked #{tracked['id']} {url}" + (f" (re-capture every {every})" if every else "")]
+    tracked, outcome, earliest = arch.add(url, label=label, every=every, browser=browser)
+    lines = [
+        f"Tracked #{tracked['id']} {url}"
+        + (f" (re-capture every {every})" if every else "")
+        + (" (rendered in a headless browser on every capture)" if tracked["browser"] else "")
+    ]
     lines.append(_outcome_line(outcome))
     lines.append(
         f"Earliest Wayback snapshot: {earliest.archived_at} {earliest.archive_url}"
@@ -150,8 +158,21 @@ def archive_add(url: str, label: str | None = None, every: str | None = None) ->
     return "\n".join(lines)
 
 
-def archive_capture(ref: str) -> str:
-    return _outcome_line(_archiver().capture(ref))
+def archive_capture(ref: str, browser: bool | None = None) -> str:
+    return _outcome_line(_archiver().capture(ref, browser=browser))
+
+
+def archive_browser() -> str:
+    a = browser_availability()
+    lines = [f"Headless browser captures: {a}"]
+    lines.append(
+        "A browser capture stores the DOM as rendered plus a full-page screenshot, under the "
+        "same robots.txt and rate-limit rules as a plain fetch, and identifies itself with the "
+        "toolkit user agent token. It loads the page's scripts and third-party resources; "
+        "TTW_BROWSER_BLOCK_THIRD_PARTY=1 confines requests to the page's own domain. "
+        "It is never used on its own after a refusal."
+    )
+    return "\n".join(lines)
 
 
 def archive_list(changed_only: bool = False) -> str:
@@ -583,8 +604,8 @@ def trace_add_pickup(
     return f"Pickup #{r['id']} added: {r['url']}"
 
 
-def trace_capture(slug: str) -> str:
-    s = _tracer().capture(slug)
+def trace_capture(slug: str, browser: bool = False) -> str:
+    s = _tracer().capture(slug, browser=browser)
     lines = [f"{s.captured} captured, {s.refused} refused, {s.errors} errors, {s.skipped} skipped."]
     lines += s.instructions
     return "\n".join(lines)
@@ -875,9 +896,9 @@ def cite_discover(
     return "\n".join(lines)
 
 
-def cite_capture(slug: str, limit: int | None = None) -> str:
+def cite_capture(slug: str, limit: int | None = None, browser: bool = False) -> str:
     try:
-        s = _cite().capture(slug, limit=limit)
+        s = _cite().capture(slug, limit=limit, browser=browser)
     except LookupError as exc:
         return str(exc)
     lines = [f"{s.captured} captured, {s.refused} refused, {s.errors} errors, {s.skipped} skipped."]

@@ -134,11 +134,16 @@ def discover(
 @main.command()
 @click.argument("slug")
 @click.option("--limit", type=int, default=None, help="Capture at most this many candidates.")
+@click.option(
+    "--browser",
+    is_flag=True,
+    help="Render each candidate in a headless browser (rendered DOM plus screenshot).",
+)
 @click.pass_obj
-def capture(tracer: CitationTracer, slug: str, limit: int | None) -> None:
+def capture(tracer: CitationTracer, slug: str, limit: int | None, browser: bool) -> None:
     """Capture every found candidate through the archiver. Safe to interrupt and rerun."""
     try:
-        s = tracer.capture(slug, limit=limit)
+        s = tracer.capture(slug, limit=limit, browser=browser)
     except LookupError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(

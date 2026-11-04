@@ -18,8 +18,11 @@ No credentials are needed. The tool never logs in anywhere.
 ## Usage
 
 ```
-ttw-archive add <url> [--label TEXT] [--every 6h]   register, capture now, record earliest Wayback snapshot
-ttw-archive capture <url|id>                        capture now
+ttw-archive add <url> [--label TEXT] [--every 6h] [--browser]
+                                                    register, capture now, record earliest Wayback snapshot
+ttw-archive capture <url|id> [--browser|--no-browser]
+                                                    capture now; --browser renders in a headless browser
+ttw-archive browser                                 can headless browser captures run here?
 ttw-archive run                                     capture everything whose interval has elapsed
 ttw-archive diff <url|id> [--from ID --to ID]       text diff (default: previous vs latest)
 ttw-archive list [--changed]                        tracked URLs; --changed shows only edited ones
@@ -56,6 +59,36 @@ and is safe to call every hour from cron or launchd:
 ```
 0 * * * * cd /path/to/ttw-toolkit && .venv/bin/ttw-archive run >> data/archiver-cron.log 2>&1
 ```
+
+### Browser captures
+
+A plain fetch stores the server HTML. A site that builds its article client-side
+serves an empty shell, and the capture's extracted text is a few words. When that
+happens and a browser is available, the capture prints a hint:
+
+```
+Thin text (41 chars): the page may render client-side. A headless browser capture stores the rendered DOM and a screenshot:
+  ttw-archive capture 7 --browser
+```
+
+`--browser` renders the page in headless Chrome (Playwright; see the root README for
+the optional install) and stores two captures: the DOM as rendered, kind `browser`,
+with extracted text that is diffed like any fetch, and a full-page PNG, kind
+`screenshot`, whose `parent_capture_id` points at the browser capture. Both get WARC
+records. `add --browser` sets the URL's `browser` flag so every scheduled `run`
+renders it too; `capture --no-browser` forces a plain fetch for one capture.
+
+What a browser capture does not do:
+
+- It does not get past a refusal. robots.txt is checked with the same rules, the
+  per-host rate limiter is shared, the browser's user agent ends with the toolkit
+  token, and a 401/403/429/451 is recorded as a refusal with `(browser)` in the note.
+  The tool never renders a refused URL on its own.
+- It is not a plain fetch. The browser runs the page's scripts and loads images, fonts
+  and embeds, so every host the page uses sees a request from this machine.
+  `TTW_BROWSER_BLOCK_THIRD_PARTY=1` aborts requests outside the page's own domain.
+- Its text differs from the server HTML at embeds, like a browser-saved copy (see the
+  caveat below), so a diff between a fetch and a browser capture shows that.
 
 ### Refusals and manual import
 
@@ -171,6 +204,7 @@ from ttw_archiver.core import Archiver
 arch = Archiver()  # opens data/ttw.db, applies migrations
 tracked, outcome, earliest = arch.add(url, label="mfa")
 outcome = arch.capture(tracked)  # CaptureOutcome: capture_id, kind, status, changed, ...
+outcome = arch.capture(tracked, browser=True)  # kind "browser"; outcome.screenshot_capture_id
 arch.wayback_save(tracked)
 path = arch.write_report(tracked)
 ```
@@ -186,7 +220,6 @@ HTTP transport. No test touches the network.
 
 ## Out of scope
 
-- JavaScript rendering. Pages that only render client-side will capture their
-  server HTML. A headless browser step can be added later behind the same
-  `Fetcher` interface.
+- Interaction. A browser capture loads the page and waits for the network to settle;
+  it does not click, scroll, log in or dismiss consent walls.
 - PDF pages and authenticated pages.
