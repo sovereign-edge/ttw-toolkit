@@ -1,4 +1,4 @@
-"""Small deterministic heuristics: wire-copy detection and the zh-TW post-filter.
+"""Small deterministic heuristics: wire-copy detection and the Chinese script rule.
 
 Both are candidate signals for a human, so each returns the rule that fired.
 """
@@ -7,18 +7,9 @@ from __future__ import annotations
 
 import re
 
-# Characters that exist only in the Traditional script (each has a distinct Simplified
-# form). 船 is the same in both scripts, so it is deliberately not in this set.
-TRADITIONAL_ONLY = set(
-    "國軍們這個時間對關為會學體灣臺華電機東車門見語談認識讀書"
-    "開發經濟係總統際處產業質應該讓與義議號報導艦執錄"
-)
-SIMPLIFIED_ONLY = set(
-    "国军们这个时间对关为会学体湾台华电机东车门见语谈认识读书"
-    "开发经济系总统际处产业质应该让与义议号报导舰执录"
-)
+from ttw_core.langs import HANT_COUNTRIES, han_script
 
-TW_HK_COUNTRIES = {"taiwan", "hong kong", "macau", "macao", "tw", "hk", "mo"}
+TW_HK_COUNTRIES = HANT_COUNTRIES
 
 _WIRE_CASED = re.compile(r"\b(AFP|AP)\b")
 _WIRE_ANY = re.compile(r"\b(Reuters|Associated Press|Xinhua)\b", re.IGNORECASE)
@@ -29,17 +20,17 @@ WIRE_TEXT_WINDOW = 400
 
 
 def traditional_rule(title: str | None, country: str | None) -> str | None:
-    """Return the rule that marks a Chinese-language hit as zh-TW, or None.
+    """Return the rule that marks a Chinese-language hit as Traditional (zh-Hant) before
+    it is captured, or None.
 
-    GDELT does not distinguish Traditional from Simplified Chinese. Rule 1: the title
-    contains at least one Traditional-only character and no Simplified-only character.
-    Rule 2: the source country is Taiwan, Hong Kong or Macau.
+    GDELT does not distinguish Traditional from Simplified Chinese. Rule 1: the title is
+    written in Traditional characters (ttw_core.langs counts the characters that exist
+    in one script only). Rule 2: the source country is Taiwan, Hong Kong or Macau.
+    After capture the page text decides (ttw_core.langs.page_lang).
     """
-    if title:
-        chars = set(title)
-        if chars & TRADITIONAL_ONLY and not chars & SIMPLIFIED_ONLY:
-            return "traditional_chars_in_title"
-    if country and country.strip().lower() in TW_HK_COUNTRIES:
+    if title and han_script(title) == "Hant":
+        return "traditional_chars_in_title"
+    if country and country.strip().lower() in HANT_COUNTRIES:
         return "country_tw_hk"
     return None
 

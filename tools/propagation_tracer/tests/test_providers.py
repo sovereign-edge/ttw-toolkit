@@ -69,18 +69,24 @@ def test_terms_for_lang_sends_chinese_terms_only_to_chinese():
     assert terms_for_lang(TERMS, "zh-TW") == TERMS
 
 
-def test_zh_tw_post_filter_rules():
+def test_chinese_script_rules():
     arts, _ = parse_artlist(fx("gdelt_artlist_zh.json"))
-    both = [hit_from_article(a, "q", ["zh", "zh-TW"]) for a in arts]
+    both = [hit_from_article(a, "q", ["zh-Hans", "zh-Hant"]) for a in arts]
     assert [(h.lang, h.lang_rule) for h in both] == [
-        ("zh", None),
-        ("zh-TW", "traditional_chars_in_title"),
-        ("zh-TW", "country_tw_hk"),
+        ("zh-Hans", None),
+        ("zh-Hant", "traditional_chars_in_title"),
+        ("zh-Hant", "country_tw_hk"),
     ]
-    only_tw = [hit_from_article(a, "q", ["zh-TW"]) for a in arts]
-    assert [h.url for h in only_tw if h] == [PICKUP_TW, PICKUP_HK]
-    only_cn = [hit_from_article(a, "q", ["zh"]) for a in arts]
-    assert [h.url for h in only_cn if h] == [arts[0]["url"]]
+    # plain "zh" asks for both scripts; the old zh-TW alias means Traditional only
+    assert [h.lang for h in (hit_from_article(a, "q", ["zh"]) for a in arts) if h] == [
+        "zh-Hans",
+        "zh-Hant",
+        "zh-Hant",
+    ]
+    only_hant = [hit_from_article(a, "q", ["zh-TW"]) for a in arts]
+    assert [h.url for h in only_hant if h] == [PICKUP_TW, PICKUP_HK]
+    only_hans = [hit_from_article(a, "q", ["zh-Hans"]) for a in arts]
+    assert [h.url for h in only_hans if h] == [arts[0]["url"]]
 
 
 def test_gdelt_search_collects_and_dedupes(routes, sleep, fetcher):

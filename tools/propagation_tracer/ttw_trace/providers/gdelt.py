@@ -15,8 +15,10 @@ from datetime import datetime
 from urllib.parse import urlencode
 
 from ttw_core.fetch import Fetcher
+from ttw_core.langs import ZH_HANS, ZH_HANT, expand_langs, normalise_lang
 from ttw_core.timeutil import parse_dt
 from ttw_trace.heuristics import traditional_rule
+from ttw_trace.langquery import longer_terms
 from ttw_trace.providers.base import (
     Hit,
     SearchOutcome,
@@ -33,16 +35,17 @@ INTERVAL_SECONDS = 5.0
 MAX_RECORDS = 250
 MIN_KEYWORD_CHARS = 3
 
-# ISO code -> GDELT sourcelang value. zh-TW shares "chinese" and is split afterwards.
+# Language code -> GDELT sourcelang value. Both Chinese scripts share "chinese" and
+# are told apart afterwards.
 SOURCELANG = {
     "en": "english",
     "zh": "chinese",
-    "zh-tw": "chinese",
-    "zh-hk": "chinese",
+    "zh-hans": "chinese",
+    "zh-hant": "chinese",
+    "ru": "russian",
     "fr": "french",
     "de": "german",
     "es": "spanish",
-    "ru": "russian",
     "ja": "japanese",
     "ko": "korean",
     "ar": "arabic",
@@ -51,7 +54,7 @@ SOURCELANG = {
 }
 LANG_CODE = {
     "english": "en",
-    "chinese": "zh",
+    "chinese": "zh-Hans",
     "french": "fr",
     "german": "de",
     "spanish": "es",
@@ -138,22 +141,19 @@ def parse_artlist(body: bytes) -> tuple[list[dict], str | None]:
 
 
 def hit_from_article(article: dict, query: str, requested_langs: list[str]) -> Hit | None:
-    """Map one GDELT article record to a Hit, applying the zh-TW post-filter."""
+    """Map one GDELT article record to a Hit. A Chinese hit is zh-Hant when its title is
+    written in Traditional characters or its source country is Taiwan, Hong Kong or
+    Macau, else zh-Hans; a hit in a script that was not asked for is dropped."""
     lang_name = (article.get("language") or "").lower()
     code = LANG_CODE.get(lang_name, lang_name or None)
     country = article.get("sourcecountry") or None
     title = article.get("title") or None
     rule = None
-    wanted = {lang.lower() for lang in requested_langs}
-    if code == "zh":
+    wanted = set(expand_langs(requested_langs))
+    if lang_name == "chinese":
         rule = traditional_rule(title, country)
-        want_tw = "zh-tw" in wanted or "zh-hk" in wanted
-        want_cn = "zh" in wanted
-        if rule and want_tw:
-            code = "zh-TW"
-        elif rule and not want_tw:
-            return None
-        elif not rule and not want_cn:
+        code = ZH_HANT if rule else ZH_HANS
+        if code not in wanted:
             return None
     return Hit(
         url=article["url"],
@@ -198,35 +198,28 @@ class GdeltProvider:
 
     def search(self, terms: list[str], langs: list[str], days: int, now: datetime) -> SearchOutcome:
         out = SearchOutcome()
-        # zh and zh-TW share one GDELT request; the post-filter splits them afterwards.
+        # Both Chinese scripts share one GDELT request; the hits are split afterwards.
         groups: dict[str, list[str]] = {}
         for lang in langs:
-            sl = SOURCELANG.get(lang.lower())
+            code = (normalise_lang(lang) or "").lower()
+            sl = SOURCELANG.get(code) or SOURCELANG.get(str(lang).lower())
             if sl is None:
                 out.errors.append(f"gdelt: unsupported language {lang!r}")
                 continue
             groups.setdefault(sl, []).append(lang)
         seen: dict[str, Hit] = {}
         for sourcelang, group_langs in groups.items():
-            for term in terms_for_lang(terms, group_langs[0]):
+            group_terms: list[str] = []
+            for lang in group_langs:
+                for t in terms_for_lang(terms, lang):
+                    if t not in group_terms:
+                        group_terms.append(t)
+            for term in group_terms:
                 problems = validate_query(term)
                 if problems:
                     out.errors.append(f"gdelt: skipped {term!r}: " + "; ".join(problems))
                     continue
-                query = build_query(term, sourcelang)
-                result = self._get(build_url(query, days))
-                out.requests += 1
-                if self.sink is not None:
-                    self.sink(result, f"gdelt search: {query}")
-                if result.status != 200:
-                    reason = result.error or result.reason or f"HTTP {result.status}"
-                    out.errors.append(f"gdelt: {query!r}: {reason}")
-                    continue
-                articles, err = parse_artlist(result.body)
-                if err:
-                    out.errors.append(f"gdelt: {query!r}: {err}")
-                    continue
-                for a in articles:
+                for a, query in self._ask(term, sourcelang, days, out):
                     hit = hit_from_article(a, query, group_langs)
                     if hit is None:
                         continue
@@ -238,3 +231,26 @@ class GdeltProvider:
                         seen[hit.url] = hit
         out.hits = sorted(seen.values(), key=lambda h: (h.first_seen_utc or "9", h.url))
         return out
+
+    def _ask(self, term: str, sourcelang: str, days: int, out: SearchOutcome):
+        """One query, and after a 'keyword too short' refusal the same query without its
+        short keywords. Both requests are stored; the refusal stays in the errors."""
+        attempt: str | None = term
+        while attempt:
+            query = build_query(attempt, sourcelang)
+            result = self._get(build_url(query, days))
+            out.requests += 1
+            if self.sink is not None:
+                self.sink(result, f"gdelt search: {query}")
+            if result.status != 200:
+                reason = result.error or result.reason or f"HTTP {result.status}"
+                out.errors.append(f"gdelt: {query!r}: {reason}")
+                return
+            articles, err = parse_artlist(result.body)
+            if not err:
+                for a in articles:
+                    yield a, query
+                return
+            out.errors.append(f"gdelt: {query!r}: {err}")
+            nxt = longer_terms(attempt) if "too short" in err.lower() else None
+            attempt = nxt if nxt and nxt != attempt else None

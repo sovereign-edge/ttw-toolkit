@@ -85,10 +85,10 @@ def test_search_records_pickups_and_api_captures(tracer, case, data_dir):
         PICKUP_HK,
     ]
     by_url = {p["url"]: p for p in pickups}
-    assert by_url[PICKUP_TW]["lang"] == "zh-TW"
+    assert by_url[PICKUP_TW]["lang"] == "zh-Hant"
     assert by_url[PICKUP_TW]["lang_rule"] == "traditional_chars_in_title"
     assert by_url[PICKUP_HK]["lang_rule"] == "country_tw_hk"
-    assert by_url[PICKUP_C]["lang"] == "zh" and by_url[PICKUP_C]["country"] == "China"
+    assert by_url[PICKUP_C]["lang"] == "zh-Hans" and by_url[PICKUP_C]["country"] == "China"
     assert by_url[PICKUP_A]["source_provider"] == "gdelt" and by_url[PICKUP_A]["capture_id"] is None
     # GDELT responses are captures under this tool, raw JSON on disk
     api = tracer.conn.execute(
@@ -188,7 +188,7 @@ def test_build_ledger_counts_and_recurring_additions(tracer, case):
     }
     c_id = next(p["id"] for p in tracer.pickups("ai-ship") if p["url"] == PICKUP_C)
     manual = tracer.ledger_rows("ai-ship", pickup_id=c_id)
-    assert len(manual) == 1 and "zh differs from origin en" in manual[0]["detail"]
+    assert len(manual) == 1 and "zh-Hans differs from origin en" in manual[0]["detail"]
     # rebuilding replaces rather than appends
     n = len(rows)
     tracer.build_ledger("ai-ship")

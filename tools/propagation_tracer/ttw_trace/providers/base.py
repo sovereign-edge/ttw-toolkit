@@ -63,11 +63,10 @@ def domain_of(url: str) -> str:
 
 
 def terms_for_lang(terms: list[str], lang: str) -> list[str]:
-    """A term written in Chinese characters is only sent for Chinese languages.
+    """A term written in Chinese characters is only sent for Chinese, a Cyrillic term
+    only for Russian. Latin-script terms go to every language: an English phrase can
+    appear verbatim in a Chinese or Russian article, and GDELT also indexes machine
+    translations of them."""
+    from ttw_trace.langquery import term_lang_fits
 
-    Latin-script terms go to every language: an English phrase can appear verbatim in a
-    Chinese article. A Chinese phrase cannot appear in an English-language source.
-    """
-    if lang.lower().startswith("zh"):
-        return list(terms)
-    return [t for t in terms if not has_cjk(t)]
+    return [t for t in terms if term_lang_fits(t, lang)]
