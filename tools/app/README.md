@@ -31,6 +31,7 @@ That starts the server on http://127.0.0.1:8765/ and opens a browser tab. Option
 | Stories | Story objects linking captures, posts, official items and pickups across tools; auto-link; cross-tool timeline and report. |
 | Search | Full-text search over every capture, post, comment, item, claim and report (trigram index, works for Chinese). |
 | Evidence | WARC backfill and digest checks, daily sha256 manifests, RFC 3161 timestamps, verification, export bundles. |
+| Schedule | Every periodic step with its interval, arguments and last outcome; change them, run what is due or everything now, set the opsec gate, read the run history, copy the launchd plist. |
 | Jobs | Long commands run one at a time in a background worker; each job has a log. |
 | Reports | Every Markdown report the tools wrote, rendered; raw view for pasting. |
 | Settings | Data directory, database, evidence file counts, which research credentials are present, installed tools. |

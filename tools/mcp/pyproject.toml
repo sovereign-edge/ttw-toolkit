@@ -12,6 +12,7 @@ dependencies = [
     "ttw-bsky-monitor",
     "ttw-telegram-collector",
     "ttw-domain-intel",
+    "ttw-runner",
     "ttw-official-watch",
     "ttw-reddit-collector",
     "ttw-propagation-tracer",
@@ -36,6 +37,7 @@ ttw-archiver = { workspace = true }
 ttw-bsky-monitor = { workspace = true }
 ttw-telegram-collector = { workspace = true }
 ttw-domain-intel = { workspace = true }
+ttw-runner = { workspace = true }
 ttw-official-watch = { workspace = true }
 ttw-reddit-collector = { workspace = true }
 ttw-propagation-tracer = { workspace = true }

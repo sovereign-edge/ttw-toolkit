@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Schedule, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Schedule</h2>
+<p class="sub">The periodic steps in the order a run executes them. Network steps wait behind the opsec gate; local steps always run. One run at a time.</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Run</h3>
+<form method="post" action="/runner/run" class="row">
+  <input type="hidden" name="mode" value="due"><div><button>Run what is due</button></div>
+</form>
+<form method="post" action="/runner/run" class="row" style="margin-top:8px">
+  <input type="hidden" name="mode" value="all"><div><button class="quiet">Run every enabled step now</button></div>
+</form>
+<form method="post" action="/runner/run" class="row" style="margin-top:8px">
+  <input type="hidden" name="mode" value="named">
+  <div><label>Steps (comma separated)</label><input type="text" name="steps" class="wide" placeholder="telegram-pull, search-index"></div>
+  <div><button class="quiet">Run these</button></div>
+</form>
+</div>
+<div class="card">
+<h3 style="margin-top:0">Opsec gate</h3>
+<p>Before the first network step of a run the opsec check runs once. <strong>fail</strong> holds the network steps back when the check fails; <strong>warn</strong> holds them back on a warning too; <strong>off</strong> runs no check. Held-back steps stay due.</p>
+<form method="post" action="/runner/gate" class="row">
+  <div><label>Policy</label><select name="policy">{% for p in policies %}<option value="{{ p }}" {{ 'selected' if p == gate else '' }}>{{ p }}</option>{% endfor %}</select></div>
+  <div><button class="quiet">Set</button></div>
+  <div><a href="/domains">Opsec check and checklist</a></div>
+</form>
+</div>
+</div>
+
+<h3>Steps</h3>
+<table>
+<tr><th>Step</th><th>Kind</th><th>Every, since, state</th><th>Due</th><th>Last started (UTC)</th><th>Last outcome</th></tr>
+{% for s in steps %}
+<tr>
+<td style="min-width:240px"><span class="mono">{{ s.name }}</span><br><span class="muted">{{ s.description }}</span></td>
+<td><span class="tag {{ 'run' if s.network else '' }}">{{ 'network' if s.network else 'local' }}</span></td>
+<td>
+<form method="post" action="/runner/steps/{{ s.name }}" style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap">
+  <input type="text" name="every" value="{{ s.every }}" title="interval, e.g. 30m, 6h, 1d" style="min-width:0;width:52px">
+  {% if 'since' in s.args %}<input type="text" name="since" value="{{ s.args.get('since', '') }}" title="window, e.g. 24h" style="min-width:0;width:52px">{% else %}<input type="hidden" name="since" value="">{% endif %}
+  <select name="enabled" style="min-width:0;width:58px"><option value="1" {{ 'selected' if s.enabled else '' }}>on</option><option value="0" {{ '' if s.enabled else 'selected' }}>off</option></select>
+  <button class="quiet small">save</button>
+</form>
+</td>
+<td>{% if s.due %}<span class="tag warn">due</span>{% endif %}</td>
+<td class="mono">{{ s.last_started_at or 'never' }}</td>
+<td class="wrap">{% if s.last_status %}<span class="tag {{ {'ok':'ok','failed':'bad','skipped':'warn'}[s.last_status] }}">{{ s.last_status }}</span> {{ s.last_result or '' }}{% endif %}</td>
+</tr>
+{% endfor %}
+</table>
+
+<h3>Recent runs</h3>
+{% if history %}
+{% for h in history %}
+<div class="card">
+<p style="margin-top:0"><strong>run {{ h.run.id }}</strong> <span class="muted">{{ h.run.trigger }}</span> <span class="mono">{{ h.run.started_at }}</span> to <span class="mono">{{ h.run.finished_at or 'unfinished' }}</span>: {{ h.run.ok }} ok, {{ h.run.failed }} failed, {{ h.run.skipped }} skipped{% if h.run.opsec %}; opsec <span class="tag {{ {'pass':'ok','warn':'warn','fail':'bad'}[h.run.opsec] }}">{{ h.run.opsec }}</span>{% endif %}</p>
+<table>
+{% for s in h.steps %}<tr><td><span class="tag {{ {'ok':'ok','failed':'bad','skipped':'warn'}[s.status] }}">{{ s.status }}</span></td><td class="mono">{{ s.step }}</td><td class="wrap">{{ s.result or s.error or '' }}</td></tr>{% endfor %}
+</table>
+</div>
+{% endfor %}
+{% else %}<p class="muted">No runs yet.</p>{% endif %}
+
+<h3>Run it on a schedule</h3>
+<p>This LaunchAgent starts a run every 30 minutes; a run with nothing due exits at once. Nothing is installed from this page: save the text and load it yourself. <code>ttw-run launchd --every 1h --write FILE</code> writes it with another interval.</p>
+<pre class="mono" style="white-space:pre-wrap">{{ plist }}</pre>
+<pre class="mono" style="white-space:pre-wrap">{{ instructions }}</pre>
+{% endblock %}

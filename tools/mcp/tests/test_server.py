@@ -66,6 +66,17 @@ def test_bsky_and_watch_read_tools_on_empty_db(data_dir):
     assert "- term #1: hotline" in tools.telegram_watchlist()
     assert tools.telegram_post("nonsense").startswith("Not captured: not a Telegram post reference")
     assert "No sets on the watchlist" not in tools.telegram_digest("s") and "Telegram posts" in tools.toolkit_status()
+    steps = tools.runner_steps()
+    assert steps.startswith("Opsec gate: fail") and "| archiver-due | on | network | 1h |" in steps
+    assert tools.runner_history() == "No runs yet."
+    assert tools.runner_set("search-index", every="2h") == "search-index: on, every 2h"
+    assert "unknown step" in tools.runner_set("nope", enabled=False)
+    assert tools.runner_gate("off").startswith("Opsec gate: off.") and "must be one of" in tools.runner_gate("x")
+    out = tools.runner_run("search-index, evidence-manifest")
+    assert out.startswith("run 1 (manual)") and "[ok] search-index" in out and "[ok] evidence-manifest" in out
+    assert tools.runner_history().startswith("run 1 (manual)") and "unknown step" in tools.runner_run("nope")
+    plist = tools.runner_launchd("1h")
+    assert "<integer>3600</integer>" in plist and "launchctl bootstrap" in plist
     assert tools.domain_list() == "No domains under watch."
     assert tools.domain_add("https://www.desk.example/x, desk.example, nonsense", "c").startswith("Added 1: desk.example.")
     assert "| desk.example | c | never |" in tools.domain_list("c")

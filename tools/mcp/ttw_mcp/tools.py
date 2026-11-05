@@ -589,6 +589,110 @@ def opsec_checklist() -> str:
     return checklist()
 
 
+# runner ----------------------------------------------------------------------------------
+
+
+def _runner():
+    from ttw_runner.core import Runner
+
+    return Runner()
+
+
+def runner_steps() -> str:
+    r = _runner()
+    rows = [
+        [
+            s["name"],
+            "on" if s["enabled"] else "off",
+            "network" if s["network"] else "local",
+            s["every"],
+            " ".join(f"{k}={v}" for k, v in s["args"].items()),
+            "due" if s["due"] else "",
+            s["last_started_at"] or "never",
+            f"{s['last_status']}: {s['last_result']}" if s["last_status"] else "",
+        ]
+        for s in r.steps()
+    ]
+    return f"Opsec gate: {r.gate()}\n\n" + _table(
+        ["step", "state", "kind", "every", "args", "due", "last started (UTC)", "last outcome"], rows
+    )
+
+
+def runner_run(steps: str | None = None, all_enabled: bool = False) -> str:
+    from ttw_runner.core import RunnerBusy, render_run
+
+    names = [x.strip() for x in (steps or "").replace("\n", ",").split(",") if x.strip()]
+    try:
+        result = _runner().run(names or None, force=all_enabled, trigger="manual")
+    except RunnerBusy as exc:
+        return f"Busy: {exc}."
+    except LookupError as exc:
+        return str(exc)
+    return render_run(result)
+
+
+def runner_set(
+    step: str, every: str | None = None, enabled: bool | None = None, since: str | None = None
+) -> str:
+    try:
+        s = _runner().set(
+            step,
+            every_seconds=parse_interval(every) if every else None,
+            enabled=enabled,
+            args={"since": since} if since else None,
+        )
+    except (LookupError, ValueError) as exc:
+        return str(exc)
+    args = " ".join(f"{k}={v}" for k, v in s["args"].items())
+    return f"{s['name']}: {'on' if s['enabled'] else 'off'}, every {s['every']}" + (
+        f", {args}" if args else ""
+    )
+
+
+def runner_gate(policy: str | None = None) -> str:
+    r = _runner()
+    if policy:
+        try:
+            r.set_gate(policy)
+        except ValueError as exc:
+            return str(exc)
+    return (
+        f"Opsec gate: {r.gate()}. fail holds the network steps back when the opsec check "
+        "fails; warn holds them back on a warning too; off runs no check."
+    )
+
+
+def runner_history(limit: int = 10) -> str:
+    r = _runner()
+    rows = r.runs(limit)
+    if not rows:
+        return "No runs yet."
+    out = []
+    for row in rows:
+        out.append(
+            f"run {row['id']} ({row['trigger']}) {row['started_at']} to "
+            f"{row['finished_at'] or 'unfinished'}: {row['ok']} ok, {row['failed']} failed, "
+            f"{row['skipped']} skipped" + (f"; opsec {row['opsec']}" if row["opsec"] else "")
+        )
+        out += [
+            f"  [{s['status']}] {s['step']}: {s['result'] or s['error'] or ''}"
+            for s in r.step_runs(row["id"])
+        ]
+    return "\n".join(out)
+
+
+def runner_launchd(every: str = "30m") -> str:
+    from ttw_runner import launchd
+
+    try:
+        seconds = parse_interval(every)
+        root = paths.repo_root() or Path.cwd()
+        text = launchd.plist(seconds, root, paths.data_dir())
+    except ValueError as exc:
+        return str(exc)
+    return "```xml\n" + text.rstrip() + "\n```\n\n" + launchd.instructions(None, seconds, root)
+
+
 # official watch ---------------------------------------------------------------------
 
 

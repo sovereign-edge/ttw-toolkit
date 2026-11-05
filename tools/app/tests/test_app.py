@@ -39,6 +39,7 @@ def client(tmp_path, monkeypatch):
         "/domains",
         "/domains?label=x",
         "/domains/opsec/checklist",
+        "/runner",
         "/watch",
         "/reddit",
         "/trace",
@@ -158,3 +159,27 @@ def test_domain_forms_and_profile_page(client):
     r = client.post("/domains/mirror.example/remove", follow_redirects=False)
     assert "msg=" in r.headers["location"]
     assert "mirror.example" not in client.get("/domains?label=c").text
+
+
+def test_runner_page_forms(client):
+    r = client.get("/runner")
+    assert "archiver-due" in r.text and "Opsec gate" in r.text and "No runs yet." in r.text
+    assert "com.sovereignedge.ttw-run" in r.text and "launchctl bootstrap" in r.text
+    r = client.post("/runner/steps/search-index", data={"every": "2h", "enabled": "1", "since": ""}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=" in r.headers["location"]
+    assert "2h" in client.get("/runner").text
+    r = client.post("/runner/steps/search-index", data={"every": "soon", "enabled": "1", "since": ""}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = client.post("/runner/steps/nope", data={"every": "1h", "enabled": "1", "since": ""}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = client.post("/runner/gate", data={"policy": "off"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    r = client.post("/runner/gate", data={"policy": "x"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = client.post("/runner/run", data={"steps": "search-index", "mode": "named"}, follow_redirects=False)
+    assert r.status_code == 303 and "queued" in unquote(r.headers["location"])
+    client.app.state.runner._queue.join()
+    page = client.get("/runner").text
+    assert "run 1" in page and "search-index" in page and "manual" in page
+    r = client.post("/runner/run", data={"steps": "", "mode": "named"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]

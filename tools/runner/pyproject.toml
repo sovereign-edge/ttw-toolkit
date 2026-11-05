@@ -1,0 +1,40 @@
+[project]
+name = "ttw-runner"
+version = "0.1.0"
+description = "Scheduled runner for the toolkit: an opsec gate, then every collector's periodic step and digest, with a launchd plist generator."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "ttw-core",
+    "click>=8.1",
+    "ttw-archiver",
+    "ttw-bsky-monitor",
+    "ttw-telegram-collector",
+    "ttw-official-watch",
+    "ttw-reddit-collector",
+    "ttw-domain-intel",
+    "ttw-story",
+    "ttw-evidence",
+]
+
+[project.scripts]
+ttw-run = "ttw_runner.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ttw_runner"]
+
+[tool.uv.sources]
+ttw-core = { workspace = true }
+ttw-archiver = { workspace = true }
+ttw-bsky-monitor = { workspace = true }
+ttw-telegram-collector = { workspace = true }
+ttw-official-watch = { workspace = true }
+ttw-reddit-collector = { workspace = true }
+ttw-domain-intel = { workspace = true }
+ttw-story = { workspace = true }
+ttw-evidence = { workspace = true }

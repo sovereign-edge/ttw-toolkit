@@ -102,6 +102,7 @@ uv run ruff check .
 | [domain-intel](tools/domain_intel/README.md) | `ttw-domain` | built (RDAP, DNS, certificates, hosting over time, opsec check) |
 | [story](tools/story/README.md) | `ttw-search`, `ttw-story` | built |
 | [evidence](tools/evidence/README.md) | `ttw-evidence` | built |
+| [runner](tools/runner/README.md) | `ttw-run` | built (schedule, opsec gate, launchd plist) |
 | [app](tools/app/README.md) | `ttw-app` | built |
 | [mcp](tools/mcp/README.md) | `ttw-mcp` | built |
 

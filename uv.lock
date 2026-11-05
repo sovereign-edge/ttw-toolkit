@@ -20,6 +20,7 @@ members = [
     "ttw-official-watch",
     "ttw-propagation-tracer",
     "ttw-reddit-collector",
+    "ttw-runner",
     "ttw-story",
     "ttw-telegram-collector",
 ]
@@ -2671,6 +2672,7 @@ dependencies = [
     { name = "ttw-official-watch" },
     { name = "ttw-propagation-tracer" },
     { name = "ttw-reddit-collector" },
+    { name = "ttw-runner" },
     { name = "ttw-story" },
     { name = "ttw-telegram-collector" },
     { name = "uvicorn" },
@@ -2692,6 +2694,7 @@ requires-dist = [
     { name = "ttw-official-watch", editable = "tools/official_watch" },
     { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },
     { name = "ttw-reddit-collector", editable = "tools/reddit_collector" },
+    { name = "ttw-runner", editable = "tools/runner" },
     { name = "ttw-story", editable = "tools/story" },
     { name = "ttw-telegram-collector", editable = "tools/telegram_collector" },
     { name = "uvicorn", specifier = ">=0.30" },
@@ -2857,6 +2860,7 @@ dependencies = [
     { name = "ttw-official-watch" },
     { name = "ttw-propagation-tracer" },
     { name = "ttw-reddit-collector" },
+    { name = "ttw-runner" },
     { name = "ttw-story" },
     { name = "ttw-telegram-collector" },
 ]
@@ -2873,6 +2877,7 @@ requires-dist = [
     { name = "ttw-official-watch", editable = "tools/official_watch" },
     { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },
     { name = "ttw-reddit-collector", editable = "tools/reddit_collector" },
+    { name = "ttw-runner", editable = "tools/runner" },
     { name = "ttw-story", editable = "tools/story" },
     { name = "ttw-telegram-collector", editable = "tools/telegram_collector" },
 ]
@@ -2938,6 +2943,37 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "praw", specifier = ">=7.7" },
     { name = "ttw-core", editable = "." },
+]
+
+[[package]]
+name = "ttw-runner"
+version = "0.1.0"
+source = { editable = "tools/runner" }
+dependencies = [
+    { name = "click" },
+    { name = "ttw-archiver" },
+    { name = "ttw-bsky-monitor" },
+    { name = "ttw-core" },
+    { name = "ttw-domain-intel" },
+    { name = "ttw-evidence" },
+    { name = "ttw-official-watch" },
+    { name = "ttw-reddit-collector" },
+    { name = "ttw-story" },
+    { name = "ttw-telegram-collector" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "ttw-archiver", editable = "tools/archiver" },
+    { name = "ttw-bsky-monitor", editable = "tools/bsky_monitor" },
+    { name = "ttw-core", editable = "." },
+    { name = "ttw-domain-intel", editable = "tools/domain_intel" },
+    { name = "ttw-evidence", editable = "tools/evidence" },
+    { name = "ttw-official-watch", editable = "tools/official_watch" },
+    { name = "ttw-reddit-collector", editable = "tools/reddit_collector" },
+    { name = "ttw-story", editable = "tools/story" },
+    { name = "ttw-telegram-collector", editable = "tools/telegram_collector" },
 ]
 
 [[package]]

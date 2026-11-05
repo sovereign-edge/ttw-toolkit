@@ -1,0 +1,76 @@
+"""The shipped registry against an empty database and a transport that answers 404."""
+
+from ttw_runner.core import GATE_STEP, Runner
+from ttw_runner.steps import REGISTRY
+
+from ttw_core import store
+from ttw_core.testing import make_fetcher
+
+from .conftest import NOW
+
+
+def _runner(data_dir, **kw) -> Runner:
+    conn = store.connect(data_dir / "ttw.db")
+    return Runner(conn=conn, data_dir=data_dir, now=NOW, fetcher=make_fetcher({}, now=lambda: NOW), env={}, **kw)
+
+
+def test_registry_shape():
+    names = [s.name for s in REGISTRY]
+    assert len(names) == len(set(names)) == 14
+    assert names[0] == "archiver-due" and names[-1] == "domain-report"
+    # every network step comes before every local one, so digests see the fresh data
+    kinds = [s.network for s in REGISTRY]
+    assert kinds == sorted(kinds, reverse=True)
+    assert all(s.every >= 3600 and s.description.endswith(".") for s in REGISTRY)
+
+
+def test_every_shipped_step_runs_on_an_empty_database(data_dir):
+    r = _runner(data_dir)
+    r.set_gate("off")
+    r.set("watch-run", enabled=False)  # it would poll every shipped source
+    result = r.run(force=True)
+    by = {s.step: s for s in result.steps}
+    assert GATE_STEP not in by and "watch-run" not in by
+    assert by["archiver-due"].status == "ok" and by["archiver-due"].result == "nothing due"
+    assert by["bsky-pull"].result.startswith("0 new posts") and by["telegram-pull"].result.startswith("0 new posts")
+    assert by["bsky-snapshot"].result == "0 engagement rows"
+    assert by["reddit-run"].status == "skipped" and "credentials" in by["reddit-run"].result
+    assert by["domain-run"].result == "no domains under watch"
+    assert by["search-index"].status == "ok" and "added" in by["search-index"].result
+    assert by["evidence-warc-sync"].status == "ok"
+    assert by["evidence-manifest"].status == "ok" and by["evidence-manifest"].result.startswith("manifest 2026-11-05")
+    assert by["bsky-digest"].status == "skipped" and by["telegram-digest"].status == "skipped"
+    assert by["watch-digest"].status == "ok" and by["watch-digest"].result.startswith("wrote 2026-11-05_digest")
+    assert by["domain-report"].status == "skipped"
+    assert result.count("failed") == 0, [(s.step, s.error) for s in result.steps if s.status == "failed"]
+    assert (data_dir / "reports" / "official-watch").is_dir()
+
+
+def test_steps_do_real_work_when_there_is_something_to_do(data_dir):
+    from ttw_domain.core import DomainIntel
+    from ttw_telegram.core import TelegramCollector
+
+    r = _runner(data_dir)
+    r.set_gate("off")
+    TelegramCollector(conn=r.conn, data_dir=data_dir, now=NOW).add_term("x", "s")
+    DomainIntel(conn=r.conn, data_dir=data_dir, now=NOW, env={}).add("desk.example")
+    result = r.run(["telegram-digest", "domain-run", "domain-report"])
+    by = {s.step: s for s in result.steps}
+    assert by["telegram-digest"].result == "wrote 2026-11-05_digest-all.md"
+    # every lookup gets a 404 from the transport: recorded as errors, not a failed step
+    assert by["domain-run"].status == "ok" and by["domain-run"].result.startswith("1 domains, 8 lookups, 0 changes, 8 errors")
+    assert by["domain-report"].result == "wrote 2026-11-05_domains-all.md"
+    assert r.set("domain-run", args={"ct": "0"})["args"] == {"ct": "0"}
+    assert r.run(["domain-run"]).steps[0].result.startswith("1 domains, 7 lookups")
+
+
+def test_default_gate_fails_closed_when_nothing_answers(data_dir):
+    r = _runner(data_dir)
+    result = r.run(["telegram-pull", "search-index"])
+    by = {s.step: s for s in result.steps}
+    assert result.opsec == "fail" and by[GATE_STEP].status == "failed"
+    assert by[GATE_STEP].result.startswith("fail: egress unknown; egress address: neither service answered")
+    assert by["telegram-pull"].status == "skipped" and by["search-index"].status == "ok"
+    # the check left its evidence: two egress captures and an opsec run row
+    assert r.conn.execute("SELECT COUNT(*) FROM captures WHERE tool = 'domain-intel'").fetchone()[0] == 2
+    assert r.conn.execute("SELECT verdict FROM domain_opsec_runs").fetchone()[0] == "fail"

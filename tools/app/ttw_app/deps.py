@@ -35,6 +35,7 @@ TOOLS = [
     ("story", "Stories", "/stories"),
     ("search", "Search", "/search"),
     ("evidence", "Evidence", "/evidence"),
+    ("runner", "Schedule", "/runner"),
 ]
 
 

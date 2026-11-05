@@ -21,6 +21,7 @@ Tools are grouped by prefix: archive_ (was a page edited?), bsky_ (Bluesky monit
 telegram_ (public Telegram channel previews: posts, views over time, edits, removals; no account),
 domain_ and opsec_ (RDAP, DNS, certificate transparency and hosting over time for the domains of
 a case, shared infrastructure as prompts; the operator's egress and resolver check),
+runner_ (the schedule: which periodic steps are due, run them behind the opsec gate, history),
 watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
 credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
 mutation ledger; candidates for human verification, not findings), search/story_ (full-text
@@ -163,6 +164,27 @@ TOOLS: list[tuple[Callable, str]] = [
         "Operator opsec check: the egress address from two services, its network via RDAP, the local resolvers, and pass/warn/fail against expected (TTW_OPSEC_EXPECT) and forbidden (TTW_OPSEC_FORBID) exit networks. Run it before collecting.",
     ),
     (tools.opsec_checklist, "The operator opsec checklist (VPN, profiles, rate limits, publishing)."),
+    (
+        tools.runner_steps,
+        "The schedule: every periodic step in run order (archiver due captures, official sources, Bluesky pull and snapshot, Telegram pull, Reddit run, domain lookups, search index, evidence manifest, digests) with interval, arguments, whether it is due, and its last outcome; plus the opsec gate policy.",
+    ),
+    (
+        tools.runner_run,
+        "Run periodic steps now: the ones that are due by default, named steps (comma separated), or every enabled step with all_enabled=true. The opsec check runs first and holds the network steps back when it fails. Can take minutes; one run at a time.",
+    ),
+    (
+        tools.runner_set,
+        "Change a step of the schedule: its interval (30m, 6h, 1d), on or off, or its window (since, e.g. 48h).",
+    ),
+    (
+        tools.runner_gate,
+        "Show or set the opsec gate policy for scheduled runs: fail (default), warn, or off.",
+    ),
+    (tools.runner_history, "Recent scheduled and manual runs with what each step did."),
+    (
+        tools.runner_launchd,
+        "The LaunchAgent plist that runs the due steps every interval (default 30m), with the commands to install and remove it. Nothing is installed by this tool.",
+    ),
     (
         tools.watch_sources,
         "List official sources (ministry, White House, Pentagon, State, Xinhua indexes) with verification state and last error.",
