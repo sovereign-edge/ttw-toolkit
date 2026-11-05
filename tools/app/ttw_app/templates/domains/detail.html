@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ profile.domain }}, ttw-toolkit{% endblock %}
+{% block content %}
+<p><a href="/domains">Domains</a> / {{ profile.domain }}</p>
+<p class="sub">Label {{ profile.label or '(none)' }}. Runs: {{ profile.runs }}, last {{ profile.last_run_at or 'never' }}. <a href="{{ rdap_url }}" target="_blank" rel="noopener">RDAP</a></p>
+<form method="post" action="/domains/run" class="row"><input type="hidden" name="domains" value="{{ profile.domain }}"><div><label>Certificates</label><select name="ct"><option value="1">include crt.sh</option><option value="0">skip crt.sh</option></select></div><div><button>Run lookups now</button></div></form>
+<div class="card" style="margin-top:12px">{{ profile_md | md | safe }}</div>
+{% if runs %}
+<h3>Lookups (newest first)</h3>
+<table>
+<tr><th>Ran (UTC)</th><th>Lookup</th><th>Status</th><th>Capture</th><th>Error</th></tr>
+{% for r in runs %}<tr><td class="mono">{{ r.ran_at }}</td><td>{{ r.source }} {{ r.target }}</td><td><span class="tag {{ 'ok' if r.status == 'ok' else 'bad' }}">{{ r.status }}</span></td><td class="mono">{{ r.capture_id or '' }}</td><td class="muted">{{ r.error or '' }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

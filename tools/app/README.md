@@ -27,6 +27,7 @@ That starts the server on http://127.0.0.1:8765/ and opens a browser tab. Option
 | Official sources | Sources with enable/disable and verification state, alert rules, run, new items, alert hits, failures, pair check for language editions, digest. |
 | Reddit | Credentials status, search (live or fixtures), thread fetch, tracked threads with score history, comment trees, anonymised or named reports, digest. |
 | Propagation | Cases, provider status, search for pickups, capture, import refused pickups, build the mutation ledger, timeline and report. |
+| Domains | Domains under watch (added by hand or from a case), lookups as jobs, per-domain profile with the change log, shared infrastructure across a label, the operator opsec check and checklist. |
 | Stories | Story objects linking captures, posts, official items and pickups across tools; auto-link; cross-tool timeline and report. |
 | Search | Full-text search over every capture, post, comment, item, claim and report (trigram index, works for Chinese). |
 | Evidence | WARC backfill and digest checks, daily sha256 manifests, RFC 3161 timestamps, verification, export bundles. |

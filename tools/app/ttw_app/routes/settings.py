@@ -22,6 +22,8 @@ CREDS = [
     ("REDDIT_RESEARCH_PASSWORD", "reddit-collector (only if read access needs it)"),
     ("NEWSAPI_KEY", "propagation-tracer (optional provider)"),
     ("MEDIACLOUD_KEY", "propagation-tracer (optional provider)"),
+    ("TTW_OPSEC_EXPECT", "domain-intel opsec check (expected exit network substrings)"),
+    ("TTW_OPSEC_FORBID", "domain-intel opsec check (forbidden exit network substrings)"),
     ("TTW_DATA_DIR", "all tools (optional override)"),
 ]
 
@@ -29,6 +31,7 @@ PACKAGES = [
     ("archiver", "ttw_archiver"),
     ("bsky-monitor", "ttw_bsky"),
     ("telegram-collector", "ttw_telegram"),
+    ("domain-intel", "ttw_domain"),
     ("official-watch", "ttw_watch"),
     ("reddit-collector", "ttw_reddit"),
     ("propagation-tracer", "ttw_trace"),

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Domains, ttw-toolkit{% endblock %}
+{% block content %}
+<h2>Domain intel</h2>
+<p class="sub">RDAP, DNS over HTTPS, address networks and certificate transparency for the outlets in a case; every answer is a capture. Shared infrastructure is a prompt to look, not a finding.</p>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Add domains</h3>
+<form method="post" action="/domains/add">
+  <div><label>Domains or URLs (one per line or comma separated)</label><textarea name="domains" rows="3" class="wide" required></textarea></div>
+  <div class="row" style="margin-top:8px"><div><label>Label</label><input type="text" name="label" list="labels" placeholder="trace:ai-ship"></div><div><button class="quiet">Add</button></div></div>
+</form>
+<form method="post" action="/domains/add-case" class="row" style="margin-top:12px">
+  <div><label>From a case</label><select name="kind"><option value="trace">propagation case</option><option value="cite">citation case</option><option value="story">story</option></select></div>
+  <div><label>Slug</label><input type="text" name="slug" placeholder="ai-ship" required></div>
+  <div><button class="quiet">Add its domains</button></div>
+</form>
+<datalist id="labels">{% for l in labels %}<option value="{{ l }}">{% endfor %}</datalist>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Actions</h3>
+<form method="post" action="/domains/run" class="row">
+  <div><label>Label (blank = all)</label><select name="label"><option value="">all</option>{% for l in labels %}<option value="{{ l }}" {{ 'selected' if l == label else '' }}>{{ l }}</option>{% endfor %}</select></div>
+  <div><label>Certificates</label><select name="ct"><option value="1">include crt.sh</option><option value="0">skip crt.sh</option></select></div>
+  <div><button>Run lookups</button></div>
+</form>
+<form method="post" action="/domains/report" class="row" style="margin-top:8px">
+  <div><label>Report label (blank = all)</label><select name="label"><option value="">all</option>{% for l in labels %}<option value="{{ l }}" {{ 'selected' if l == label else '' }}>{{ l }}</option>{% endfor %}</select></div>
+  <div><button class="quiet">Write report</button></div>
+</form>
+<h3>Opsec</h3>
+{% if last_opsec %}
+<p><span class="tag {{ {'pass':'ok','warn':'warn','fail':'bad'}[last_opsec.verdict] }}">{{ last_opsec.verdict }}</span>
+<span class="mono">{{ last_opsec.ran_at }}</span> egress {{ last_opsec.egress.ip or '?' }} ({{ last_opsec.egress.country or '?' }}){% if last_opsec.network %}, {{ last_opsec.network.org or last_opsec.network.network }}{% endif %}</p>
+<ul>{% for c in last_opsec.checks %}<li><span class="tag {{ {'pass':'ok','warn':'warn','fail':'bad'}[c.state] }}">{{ c.state }}</span> {{ c.name }}: {{ c.detail }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">No check run yet. Set TTW_OPSEC_EXPECT and TTW_OPSEC_FORBID in .env first (see Settings).</p>{% endif %}
+<form method="post" action="/domains/opsec/check" class="row"><div><button class="quiet">Run opsec check</button></div><div><a href="/domains/opsec/checklist">Checklist</a></div></form>
+</div>
+</div>
+
+<h3>Domains under watch</h3>
+<form method="get" action="/domains" class="row">
+  <div><label>Label</label><select name="label"><option value="">all</option>{% for l in labels %}<option value="{{ l }}" {{ 'selected' if l == label else '' }}>{{ l }}</option>{% endfor %}</select></div>
+  <div><button class="quiet small">Filter</button></div>
+</form>
+{% if domains %}
+<table>
+<tr><th>Domain</th><th>Label</th><th>Last run (UTC)</th><th>Registrar</th><th>Addresses</th><th class="num">Changes</th><th class="num">Errors</th><th></th></tr>
+{% for d in domains %}
+<tr>
+<td><a href="/domains/{{ d.domain }}">{{ d.domain }}</a></td>
+<td class="muted">{{ d.label or '' }}</td>
+<td class="mono">{{ d.last_run_at or 'never' }}</td>
+<td>{{ d.registrar or '' }}</td>
+<td class="mono">{{ d.addresses }}</td>
+<td class="num">{{ d.changes }}</td>
+<td class="num">{{ d.last_errors }}</td>
+<td><form method="post" action="/domains/{{ d.domain }}/remove" class="inline"><button class="quiet small">remove</button></form></td>
+</tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No domains under watch{% if label %} with this label{% endif %}.</p>{% endif %}
+
+{% if shared %}
+<h3>Shared infrastructure{% if label %} in {{ label }}{% endif %}</h3>
+<table>
+<tr><th>Kind</th><th>Value</th><th>Domains</th></tr>
+{% for x in shared %}<tr><td>{{ x.kind }}</td><td class="mono">{{ x.value }}</td><td>{{ x.domains | join(', ') }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if changes %}
+<h3>Recent changes between runs</h3>
+<table>
+<tr><th>Noticed (UTC)</th><th>Domain</th><th>Lookup</th><th>Field</th><th>Was</th><th>Now</th></tr>
+{% for c in changes %}<tr><td class="mono">{{ c.noticed_at }}</td><td>{{ c.domain }}</td><td>{{ c.source }} {{ c.target }}</td><td>{{ c.field }}</td><td class="wrap">{{ c.old_value or '(none)' }}</td><td class="wrap">{{ c.new_value or '(none)' }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

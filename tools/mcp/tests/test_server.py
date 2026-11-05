@@ -66,6 +66,15 @@ def test_bsky_and_watch_read_tools_on_empty_db(data_dir):
     assert "- term #1: hotline" in tools.telegram_watchlist()
     assert tools.telegram_post("nonsense").startswith("Not captured: not a Telegram post reference")
     assert "No sets on the watchlist" not in tools.telegram_digest("s") and "Telegram posts" in tools.toolkit_status()
+    assert tools.domain_list() == "No domains under watch."
+    assert tools.domain_add("https://www.desk.example/x, desk.example, nonsense", "c").startswith("Added 1: desk.example.")
+    assert "| desk.example | c | never |" in tools.domain_list("c")
+    assert "not under watch" in tools.domain_show("other.example")
+    assert tools.domain_changes() == "No changes recorded." and tools.domain_shared("c").startswith("Nothing in common")
+    assert tools.domain_add_case("nope", "x") == "kind must be trace, cite or story."
+    assert "no propagation cases" in tools.domain_add_case("trace", "x")
+    assert tools.opsec_checklist().startswith("# Operator opsec checklist")
+    assert "domains under watch" in tools.toolkit_status() and "TTW_OPSEC_EXPECT" in tools.toolkit_status()
     assert "No alert rules" in tools.watch_alert_rules()
     assert "Alert rule #" in tools.watch_add_alert("hotline", "en")
     assert "hotline" in tools.watch_alert_rules()

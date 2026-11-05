@@ -14,6 +14,7 @@ members = [
     "ttw-bsky-monitor",
     "ttw-citation-tracer",
     "ttw-core",
+    "ttw-domain-intel",
     "ttw-evidence",
     "ttw-mcp",
     "ttw-official-watch",
@@ -2665,6 +2666,7 @@ dependencies = [
     { name = "ttw-bsky-monitor" },
     { name = "ttw-citation-tracer" },
     { name = "ttw-core" },
+    { name = "ttw-domain-intel" },
     { name = "ttw-evidence" },
     { name = "ttw-official-watch" },
     { name = "ttw-propagation-tracer" },
@@ -2685,6 +2687,7 @@ requires-dist = [
     { name = "ttw-bsky-monitor", editable = "tools/bsky_monitor" },
     { name = "ttw-citation-tracer", editable = "tools/citation_tracer" },
     { name = "ttw-core", editable = "." },
+    { name = "ttw-domain-intel", editable = "tools/domain_intel" },
     { name = "ttw-evidence", editable = "tools/evidence" },
     { name = "ttw-official-watch", editable = "tools/official_watch" },
     { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },
@@ -2802,6 +2805,21 @@ dev = [
 ]
 
 [[package]]
+name = "ttw-domain-intel"
+version = "0.1.0"
+source = { editable = "tools/domain_intel" }
+dependencies = [
+    { name = "click" },
+    { name = "ttw-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "ttw-core", editable = "." },
+]
+
+[[package]]
 name = "ttw-evidence"
 version = "0.1.0"
 source = { editable = "tools/evidence" }
@@ -2834,6 +2852,7 @@ dependencies = [
     { name = "ttw-bsky-monitor" },
     { name = "ttw-citation-tracer" },
     { name = "ttw-core" },
+    { name = "ttw-domain-intel" },
     { name = "ttw-evidence" },
     { name = "ttw-official-watch" },
     { name = "ttw-propagation-tracer" },
@@ -2849,6 +2868,7 @@ requires-dist = [
     { name = "ttw-bsky-monitor", editable = "tools/bsky_monitor" },
     { name = "ttw-citation-tracer", editable = "tools/citation_tracer" },
     { name = "ttw-core", editable = "." },
+    { name = "ttw-domain-intel", editable = "tools/domain_intel" },
     { name = "ttw-evidence", editable = "tools/evidence" },
     { name = "ttw-official-watch", editable = "tools/official_watch" },
     { name = "ttw-propagation-tracer", editable = "tools/propagation_tracer" },

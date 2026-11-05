@@ -31,6 +31,7 @@ TOOLS = [
     ("reddit-collector", "Reddit", "/reddit"),
     ("propagation-tracer", "Propagation", "/trace"),
     ("citation-tracer", "Citations", "/cite"),
+    ("domain-intel", "Domains", "/domains"),
     ("story", "Stories", "/stories"),
     ("search", "Search", "/search"),
     ("evidence", "Evidence", "/evidence"),

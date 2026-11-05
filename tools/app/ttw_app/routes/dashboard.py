@@ -34,6 +34,7 @@ def dashboard(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
         ("official alert hits", _count(conn, "SELECT COUNT(*) FROM watch_alerts"), "/watch"),
         ("Reddit posts", _count(conn, "SELECT COUNT(*) FROM reddit_posts"), "/reddit"),
         ("propagation cases", _count(conn, "SELECT COUNT(*) FROM trace_cases"), "/trace"),
+        ("domains under watch", _count(conn, "SELECT COUNT(*) FROM domain_domains"), "/domains"),
     ]
     reports = scan_reports()[:8]
     return render(

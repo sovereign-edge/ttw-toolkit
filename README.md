@@ -99,6 +99,7 @@ uv run ruff check .
 | [reddit-collector](tools/reddit_collector/README.md) | `ttw-reddit` | built (live use needs research credentials) |
 | [propagation-tracer](tools/propagation_tracer/README.md) | `ttw-trace` | built |
 | [citation-tracer](tools/citation_tracer/README.md) | `ttw-cite` | built |
+| [domain-intel](tools/domain_intel/README.md) | `ttw-domain` | built (RDAP, DNS, certificates, hosting over time, opsec check) |
 | [story](tools/story/README.md) | `ttw-search`, `ttw-story` | built |
 | [evidence](tools/evidence/README.md) | `ttw-evidence` | built |
 | [app](tools/app/README.md) | `ttw-app` | built |

@@ -19,6 +19,8 @@ text) under the toolkit's data directory; nothing is retried aggressively and si
 refuse automated access are recorded as refusals, not worked around. Reports are Markdown.
 Tools are grouped by prefix: archive_ (was a page edited?), bsky_ (Bluesky monitoring),
 telegram_ (public Telegram channel previews: posts, views over time, edits, removals; no account),
+domain_ and opsec_ (RDAP, DNS, certificate transparency and hosting over time for the domains of
+a case, shared infrastructure as prompts; the operator's egress and resolver check),
 watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
 credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
 mutation ledger; candidates for human verification, not findings), search/story_ (full-text
@@ -36,7 +38,7 @@ TOOLS: list[tuple[Callable, str]] = [
     ),
     (
         tools.reports_list,
-        "List the Markdown reports written by the tools, optionally for one tool (archiver, bsky-monitor, telegram-collector, official-watch, reddit-collector, propagation-tracer, citation-tracer, story).",
+        "List the Markdown reports written by the tools, optionally for one tool (archiver, bsky-monitor, telegram-collector, official-watch, reddit-collector, propagation-tracer, citation-tracer, story, domain-intel).",
     ),
     (tools.report_read, "Read one report by tool and file name, as written."),
     (
@@ -124,6 +126,43 @@ TOOLS: list[tuple[Callable, str]] = [
         tools.telegram_digest,
         "Telegram digest for a set and window: channels with subscriber change, posts per hour, new posts by term, top by views, forwarded-from sources, edited posts, posts no longer shown, movers. Also written to reports.",
     ),
+    (
+        tools.domain_add,
+        "Put domains under watch for domain intelligence (comma or newline separated names or URLs, reduced to their registrable domain), optionally with a label such as a case slug. Nothing is looked up until domain_run.",
+    ),
+    (
+        tools.domain_add_case,
+        "Put every domain of a case under watch: kind trace (origin and pickups), cite (origins and candidates) or story (its links), labelled kind:slug.",
+    ),
+    (
+        tools.domain_list,
+        "Domains under watch with label, last run, registrar, addresses and change counts.",
+    ),
+    (
+        tools.domain_run,
+        "Look domains up (all, by label, or a list): RDAP registration, DNS over HTTPS (A, AAAA, NS, MX, TXT, www CNAME), the network of each address, certificate transparency (ct=false skips crt.sh). Every response is a capture; fields that differ from the previous run are recorded as changes.",
+    ),
+    (
+        tools.domain_show,
+        "Everything known about one domain from its latest lookups: registrar, dates, nameservers, records, networks, certificates, failed lookups and the change log.",
+    ),
+    (
+        tools.domain_changes,
+        "Fields that changed between runs (registrar, nameservers, addresses, network, certificate names), optionally since 7d or for one label.",
+    ),
+    (
+        tools.domain_shared,
+        "Infrastructure two or more watched domains have in common: addresses, networks, organisations, AS numbers, nameservers, registrars, mail hosts, www CNAME targets. Prompts to look, not findings.",
+    ),
+    (
+        tools.domain_report,
+        "Markdown report for a label or a list of domains: a profile per domain with its change log, then the shared infrastructure table. Also written to reports.",
+    ),
+    (
+        tools.opsec_check,
+        "Operator opsec check: the egress address from two services, its network via RDAP, the local resolvers, and pass/warn/fail against expected (TTW_OPSEC_EXPECT) and forbidden (TTW_OPSEC_FORBID) exit networks. Run it before collecting.",
+    ),
+    (tools.opsec_checklist, "The operator opsec checklist (VPN, profiles, rate limits, publishing)."),
     (
         tools.watch_sources,
         "List official sources (ministry, White House, Pentagon, State, Xinhua indexes) with verification state and last error.",

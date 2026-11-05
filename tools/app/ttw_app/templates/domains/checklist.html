@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Opsec checklist, ttw-toolkit{% endblock %}
+{% block content %}
+<p><a href="/domains">Domains</a> / opsec checklist</p>
+<div class="card">{{ checklist | md | safe }}</div>
+{% endblock %}

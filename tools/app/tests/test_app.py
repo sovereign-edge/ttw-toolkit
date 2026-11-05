@@ -36,6 +36,9 @@ def client(tmp_path, monkeypatch):
         "/telegram",
         "/telegram?set_name=x&channel=@abc&since=7d",
         "/telegram?since=soon",
+        "/domains",
+        "/domains?label=x",
+        "/domains/opsec/checklist",
         "/watch",
         "/reddit",
         "/trace",
@@ -134,3 +137,24 @@ def test_telegram_forms_validate_and_queue(client):
     assert r.status_code == 303 and r.headers["location"].startswith("/reports/telegram-collector/")
     r = client.post("/telegram/terms/1/remove", follow_redirects=False)
     assert "msg=" in r.headers["location"]
+
+
+def test_domain_forms_and_profile_page(client):
+    r = client.post("/domains/add", data={"domains": "not a domain", "label": ""}, follow_redirects=False)
+    assert r.status_code == 303 and "err=" in r.headers["location"]
+    r = client.post("/domains/add", data={"domains": "https://www.desk.example/x\nmirror.example", "label": "c"}, follow_redirects=False)
+    assert "msg=" in r.headers["location"] and "Added 2" in unquote(r.headers["location"])
+    r = client.get("/domains?label=c")
+    assert "desk.example" in r.text and "mirror.example" in r.text and "never" in r.text
+    r = client.get("/domains/desk.example")
+    assert r.status_code == 200 and "Runs: 0" in r.text
+    assert client.get("/domains/unknown.example").status_code == 404
+    r = client.post("/domains/add-case", data={"kind": "trace", "slug": "nope"}, follow_redirects=False)
+    assert "err=" in r.headers["location"] and "no propagation cases" in unquote(r.headers["location"])
+    r = client.post("/domains/add-case", data={"kind": "weird", "slug": "x"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = client.post("/domains/report", data={"label": "c"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/reports/domain-intel/")
+    r = client.post("/domains/mirror.example/remove", follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    assert "mirror.example" not in client.get("/domains?label=c").text

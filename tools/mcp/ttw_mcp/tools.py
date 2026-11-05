@@ -70,6 +70,7 @@ def toolkit_status() -> str:
         ],
         ["Bluesky posts", count("SELECT COUNT(*) FROM bsky_posts")],
         ["Telegram posts", count("SELECT COUNT(*) FROM telegram_posts")],
+        ["domains under watch", count("SELECT COUNT(*) FROM domain_domains")],
         ["official items", count("SELECT COUNT(*) FROM watch_items")],
         ["official alert hits", count("SELECT COUNT(*) FROM watch_alerts")],
         ["Reddit posts", count("SELECT COUNT(*) FROM reddit_posts")],
@@ -83,6 +84,8 @@ def toolkit_status() -> str:
         "BSKY_RESEARCH_HANDLE": "bsky-monitor (optional)",
         "NEWSAPI_KEY": "propagation-tracer (optional)",
         "MEDIACLOUD_KEY": "propagation-tracer (optional)",
+        "TTW_OPSEC_EXPECT": "domain-intel opsec check (optional)",
+        "TTW_OPSEC_FORBID": "domain-intel opsec check (optional)",
     }
     cred_rows = [[k, v, "set" if os.environ.get(k) else "missing"] for k, v in creds.items()]
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -449,6 +452,141 @@ def telegram_digest(set_name: str | None = None, since: str = "24h") -> str:
     )
     path = col.write_digest(set_name=set_name or None, since_seconds=_since(since, 86400))
     return _md_with_header(body, params, counts, "Telegram digest") + "\n\n" + _report_link(path)
+
+
+# domain-intel ---------------------------------------------------------------------------
+
+
+def _domain():
+    from ttw_domain.core import DomainIntel
+
+    return DomainIntel()
+
+
+def _domain_list(text: str | None) -> list[str] | None:
+    items = [x.strip() for x in (text or "").replace("\n", ",").split(",") if x.strip()]
+    return items or None
+
+
+def domain_add(domains: str, label: str | None = None) -> str:
+    intel = _domain()
+    s = intel.add_many(_domain_list(domains) or [], label or None)
+    lines = [f"Added {len(s.added)}: {', '.join(s.added) or '(none)'}."]
+    if s.already:
+        lines.append(f"Already under watch: {', '.join(s.already)}.")
+    if s.skipped:
+        lines.append(f"Not domains: {', '.join(s.skipped)}.")
+    return "\n".join(lines)
+
+
+def domain_add_case(kind: str, slug: str) -> str:
+    intel = _domain()
+    fn = {"trace": intel.add_from_trace, "cite": intel.add_from_cite, "story": intel.add_from_story}
+    if kind not in fn:
+        return "kind must be trace, cite or story."
+    try:
+        s = fn[kind](slug)
+    except LookupError as exc:
+        return str(exc)
+    return (
+        f"{kind}:{slug}: added {len(s.added)} ({', '.join(s.added) or 'none'}), "
+        f"already under watch {len(s.already)}, skipped {len(s.skipped)}."
+    )
+
+
+def domain_list(label: str | None = None) -> str:
+    import json
+
+    rows = _domain().domains(label or None)
+    if not rows:
+        return "No domains under watch."
+    out = []
+    for r in rows:
+        rdap = json.loads(r["rdap_json"]) if r["rdap_json"] else {}
+        a = json.loads(r["a_json"]) if r["a_json"] else {}
+        out.append(
+            [
+                r["domain"],
+                r["label"] or "",
+                r["last_run_at"] or "never",
+                rdap.get("registrar") or "",
+                ", ".join(a.get("records") or []),
+                r["changes"],
+                r["last_errors"],
+            ]
+        )
+    return _table(
+        ["domain", "label", "last run (UTC)", "registrar", "A", "changes", "errors in last run"],
+        out,
+    )
+
+
+def domain_run(domains: str | None = None, label: str | None = None, ct: bool = True) -> str:
+    try:
+        s = _domain().run(_domain_list(domains), label=label or None, ct=ct)
+    except ValueError as exc:
+        return str(exc)
+    lines = [
+        f"Looked up {s.domains} domains: {s.lookups} lookups, {s.changes} changes since the "
+        f"previous run, {len(s.errors)} errors."
+    ]
+    lines += [f"error: {e}" for e in s.errors]
+    return "\n".join(lines)
+
+
+def domain_show(domain: str) -> str:
+    from ttw_domain.core import profile_markdown
+
+    try:
+        return "\n".join(profile_markdown(_domain().profile(domain)))
+    except (LookupError, ValueError) as exc:
+        return str(exc)
+
+
+def domain_changes(since: str | None = None, label: str | None = None) -> str:
+    rows = _domain().changes(
+        since_seconds=_since(since, 0) or None if since else None, label=label or None
+    )
+    if not rows:
+        return "No changes recorded."
+    return _table(
+        ["noticed (UTC)", "domain", "lookup", "field", "old", "new"],
+        [
+            [c["noticed_at"], c["domain"], f"{c['source']} {c['target']}", c["field"], c["old_value"], c["new_value"]]
+            for c in rows
+        ],
+    )
+
+
+def domain_shared(label: str | None = None, domains: str | None = None) -> str:
+    rows = _domain().shared(label=label or None, domains=_domain_list(domains))
+    if not rows:
+        return "Nothing in common (or fewer than two domains with lookups)."
+    return (
+        "Values two or more domains have in common. Shared hosting and DNS providers are "
+        "common and prove nothing on their own; prompts to look, not findings.\n\n"
+        + _table(["kind", "value", "domains"], [[x["kind"], x["value"], ", ".join(x["domains"])] for x in rows])
+    )
+
+
+def domain_report(label: str | None = None, domains: str | None = None) -> str:
+    intel = _domain()
+    body, params, counts = intel.report_markdown(label or None, _domain_list(domains))
+    path = intel.write_report(label or None, _domain_list(domains))
+    return _md_with_header(body, params, counts, "Domain intel") + "\n\n" + _report_link(path)
+
+
+def opsec_check(expect: str | None = None, forbid: str | None = None) -> str:
+    from ttw_domain.opsec import render_result
+
+    result = _domain().opsec_check(expect=_domain_list(expect), forbid=_domain_list(forbid))
+    return render_result(result)
+
+
+def opsec_checklist() -> str:
+    from ttw_domain.opsec import checklist
+
+    return checklist()
 
 
 # official watch ---------------------------------------------------------------------
