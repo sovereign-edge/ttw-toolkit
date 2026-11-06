@@ -33,6 +33,7 @@ PACKAGES = [
     ("telegram-collector", "ttw_telegram"),
     ("domain-intel", "ttw_domain"),
     ("runner", "ttw_runner"),
+    ("brief", "ttw_brief"),
     ("official-watch", "ttw_watch"),
     ("reddit-collector", "ttw_reddit"),
     ("propagation-tracer", "ttw_trace"),

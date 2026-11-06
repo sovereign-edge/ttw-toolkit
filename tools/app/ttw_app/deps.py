@@ -24,6 +24,7 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 _md = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
 
 TOOLS = [
+    ("brief", "Brief", "/brief"),
     ("archiver", "Archiver", "/archiver"),
     ("bsky-monitor", "Bluesky", "/bsky"),
     ("telegram-collector", "Telegram", "/telegram"),

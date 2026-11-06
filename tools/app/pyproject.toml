@@ -24,6 +24,7 @@ dependencies = [
     "ttw-evidence",
     "ttw-story",
     "ttw-citation-tracer",
+    "ttw-brief",
 ]
 
 [project.scripts]
@@ -37,6 +38,7 @@ build-backend = "hatchling.build"
 packages = ["ttw_app"]
 
 [tool.uv.sources]
+ttw-brief = { workspace = true }
 ttw-core = { workspace = true }
 ttw-archiver = { workspace = true }
 ttw-bsky-monitor = { workspace = true }

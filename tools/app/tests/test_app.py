@@ -40,6 +40,10 @@ def client(tmp_path, monkeypatch):
         "/domains?label=x",
         "/domains/opsec/checklist",
         "/runner",
+        "/brief",
+        "/brief?since=7d",
+        "/brief?since=last",
+        "/brief?since=soon",
         "/watch",
         "/reddit",
         "/trace",
@@ -182,4 +186,46 @@ def test_runner_page_forms(client):
     page = client.get("/runner").text
     assert "run 1" in page and "search-index" in page and "manual" in page
     r = client.post("/runner/run", data={"steps": "", "mode": "named"}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+
+
+def test_brief_page_and_write(client, tmp_path):
+    import sqlite3
+
+    from ttw_core.timeutil import now_iso
+
+    page = client.get("/brief").text
+    assert "Signals" in page and "No brief written yet." in page and "Collection health" in page
+    assert "bad interval" in client.get("/brief?since=soon").text
+    home = client.get("/").text
+    assert "signals, last 24h" in home and "collection problems, last 24h" in home
+
+    client.get("/telegram")  # creates the Telegram tables
+    now = now_iso()
+    db = sqlite3.connect(tmp_path / "data" / "ttw.db")
+    db.execute("INSERT INTO telegram_watch_channels(set_name, username, created_at) VALUES ('s', 'examplenewsdesk', ?)", (now,))
+    db.execute(
+        "INSERT INTO telegram_posts(ref, channel, post_id, text, first_seen_at, last_seen_at) "
+        "VALUES ('examplenewsdesk/8', 'examplenewsdesk', 8, 'now <b>this</b>', ?, ?)",
+        (now, now),
+    )
+    db.execute(
+        "INSERT INTO telegram_post_edits(ref, seen_at, old_text, new_text) VALUES ('examplenewsdesk/8', ?, 'was that', 'now <b>this</b>')",
+        (now,),
+    )
+    db.commit()
+    db.close()
+    page = client.get("/brief").text
+    assert "1 Telegram post edited in @examplenewsdesk" in page
+    assert '<a href="/telegram?channel=examplenewsdesk">examplenewsdesk/8</a>' in page
+    assert 'href="https://t.me/examplenewsdesk/8" rel="noreferrer noopener"' in page
+    assert "now &lt;b&gt;this&lt;/b&gt;" in page and "<b>this</b>" not in page  # stored text is escaped
+
+    r = client.post("/brief/write", data={"since": "24h"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/reports/brief/")
+    assert "1 signal, 0 collection problems" in unquote(r.headers["location"])
+    report = client.get(r.headers["location"].split("?")[0])
+    assert report.status_code == 200 and "Needs attention" in report.text
+    assert "_brief-" in client.get("/brief").text and "No brief written yet." not in client.get("/brief").text
+    r = client.post("/brief/write", data={"since": "soon"}, follow_redirects=False)
     assert "err=" in r.headers["location"]

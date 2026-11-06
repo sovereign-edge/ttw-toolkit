@@ -103,6 +103,7 @@ uv run ruff check .
 | [story](tools/story/README.md) | `ttw-search`, `ttw-story` | built |
 | [evidence](tools/evidence/README.md) | `ttw-evidence` | built |
 | [runner](tools/runner/README.md) | `ttw-run` | built (schedule, opsec gate, launchd plist) |
+| [brief](tools/brief/README.md) | `ttw-brief` | built (one cross-tool page per window: signals, collection problems, counts) |
 | [app](tools/app/README.md) | `ttw-app` | built |
 | [mcp](tools/mcp/README.md) | `ttw-mcp` | built |
 

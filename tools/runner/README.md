@@ -48,6 +48,7 @@ manifest, digests) see the fresh data. Each is the same call the tool's own CLI 
 | `telegram-digest` | local | 1d | write the Telegram digest (`since=24h`); skipped while the watchlist is empty |
 | `watch-digest` | local | 1d | write the official sources digest (`since=24h`) |
 | `domain-report` | local | 1d | write the domain intel report; skipped with no domains under watch |
+| `daily-brief` | local | 1d | write the cross-tool brief for everything since the last one (`since=last`): signals, collection problems, counts |
 
 The interval, the on/off state and the arguments of every step are the operator's:
 `ttw-run set bsky-pull --every 30m --arg since=6h`, `ttw-run set reddit-run --disable`.

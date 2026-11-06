@@ -16,8 +16,8 @@ def _runner(data_dir, **kw) -> Runner:
 
 def test_registry_shape():
     names = [s.name for s in REGISTRY]
-    assert len(names) == len(set(names)) == 14
-    assert names[0] == "archiver-due" and names[-1] == "domain-report"
+    assert len(names) == len(set(names)) == 15
+    assert names[0] == "archiver-due" and names[-1] == "daily-brief"
     # every network step comes before every local one, so digests see the fresh data
     kinds = [s.network for s in REGISTRY]
     assert kinds == sorted(kinds, reverse=True)
@@ -42,6 +42,8 @@ def test_every_shipped_step_runs_on_an_empty_database(data_dir):
     assert by["bsky-digest"].status == "skipped" and by["telegram-digest"].status == "skipped"
     assert by["watch-digest"].status == "ok" and by["watch-digest"].result.startswith("wrote 2026-11-05_digest")
     assert by["domain-report"].status == "skipped"
+    # the brief closes the run and reports on it: nothing happened, nothing went wrong
+    assert by["daily-brief"].result == "wrote 2026-11-05_brief-0900.md: 0 signals, 0 collection problems"
     assert result.count("failed") == 0, [(s.step, s.error) for s in result.steps if s.status == "failed"]
     assert (data_dir / "reports" / "official-watch").is_dir()
 
@@ -74,3 +76,19 @@ def test_default_gate_fails_closed_when_nothing_answers(data_dir):
     # the check left its evidence: two egress captures and an opsec run row
     assert r.conn.execute("SELECT COUNT(*) FROM captures WHERE tool = 'domain-intel'").fetchone()[0] == 2
     assert r.conn.execute("SELECT verdict FROM domain_opsec_runs").fetchone()[0] == "fail"
+
+
+def test_the_brief_step_reports_on_the_run_it_closes(data_dir):
+    from ttw_brief.core import Brief
+
+    r = _runner(data_dir)
+    result = r.run(["telegram-pull", "daily-brief"])
+    by = {s.step: s for s in result.steps}
+    # the default gate fails closed here, and the brief written by the same run says so
+    assert by["telegram-pull"].status == "skipped"
+    assert by["daily-brief"].result == "wrote 2026-11-05_brief-0900.md: 0 signals, 1 collection problem"
+    text = (data_dir / "reports" / "brief" / "2026-11-05_brief-0900.md").read_text(encoding="utf-8")
+    assert "the opsec gate held the network steps back in 1 run" in text
+    assert "| telegram-pull | held back by the opsec gate (fail) | 1 |" in text
+    assert Brief(conn=r.conn, data_dir=data_dir, now=NOW).last()["window_end"] == "2026-11-05T09:00:00Z"
+    assert r.set("daily-brief", args={"since": "48h"})["args"] == {"since": "48h"}

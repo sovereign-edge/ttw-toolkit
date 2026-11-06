@@ -26,7 +26,7 @@ quit and reopen Claude:
 ```
 
 After the restart, the connector appears under Settings, Connectors (or the tools
-menu in a chat) as "ttw-toolkit" with 93 tools. Ask things like "was the CNN AI ship
+menu in a chat) as "ttw-toolkit" with 95 tools. Ask things like "was the CNN AI ship
 article edited after publication?", "pull the ship-story set from Bluesky for the last
 day and give me the digest", or "run the official sources and tell me if anything
 matched".
@@ -45,6 +45,7 @@ above. Never use the publication's own accounts.
 | bsky_ | `watchlist`, `add_term`, `add_account`, `pull`, `snapshot`, `thread`, `posts`, `digest` |
 | telegram_ | `watchlist`, `add_channel`, `add_term`, `pull`, `search`, `post`, `posts`, `digest` (public channel previews, no account) |
 | runner_ | `steps`, `run`, `set`, `gate`, `history`, `launchd` (the schedule and the opsec gate) |
+| brief | `brief` (one page across every tool for a window; `write=true` saves it), `brief_history` |
 | domain_, opsec_ | `domain_add`, `domain_add_case`, `domain_list`, `domain_run`, `domain_show`, `domain_changes`, `domain_shared`, `domain_report`, `opsec_check`, `opsec_checklist` |
 | watch_ | `sources`, `run`, `alert_rules`, `add_alert`, `alert_hits`, `items`, `pair_check`, `digest` |
 | reddit_ | `status`, `search`, `thread`, `track`, `run`, `report`, `digest` (all accept `fixtures=true` for sample data) |

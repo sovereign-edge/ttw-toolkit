@@ -99,6 +99,38 @@ def toolkit_status() -> str:
     )
 
 
+def _brief():
+    from ttw_brief.core import Brief
+
+    return Brief(conn=_conn(), data_dir=paths.data_dir())
+
+
+def brief(since: str = "24h", write: bool = False) -> str:
+    b = _brief()
+    window = (since or "24h").strip().lower()
+    try:
+        if not write:
+            return b.text(window)
+        result = b.write(window)
+    except ValueError as exc:
+        return f"{exc}, or 'last' for everything since the last written brief."
+    return result.path.read_text(encoding="utf-8") + "\n" + _report_link(result.path)
+
+
+def brief_history(limit: int = 10) -> str:
+    rows = _brief().history(limit)
+    if not rows:
+        return "No brief written yet."
+    return _table(
+        ["written (UTC)", "window start", "window end", "signals", "problems", "report"],
+        [
+            [r["generated_at"], r["window_start"], r["window_end"], r["signals"], r["problems"],
+             Path(r["report_path"]).name if r["report_path"] else ""]
+            for r in rows
+        ],
+    )
+
+
 def reports_list(tool: str | None = None) -> str:
     base = paths.data_dir() / "reports"
     rows = []

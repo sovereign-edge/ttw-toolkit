@@ -4,7 +4,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, Request
 
-from ttw_app.deps import get_conn, render
+from ttw_app.deps import data_dir, get_conn, render
 from ttw_app.jobs import list_jobs
 from ttw_app.routes.reports import scan_reports
 
@@ -16,6 +16,19 @@ def _count(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> int:
         return int(conn.execute(sql, args).fetchone()[0])
     except sqlite3.OperationalError:
         return 0
+
+
+def _attention(conn: sqlite3.Connection) -> list[tuple[str, int, str]]:
+    """What the brief would put on top for the last 24 hours."""
+    try:
+        from ttw_brief.core import Brief
+    except ImportError:
+        return []
+    data = Brief(conn=conn, data_dir=data_dir()).collect("24h")
+    return [
+        ("signals, last 24h", len(data.signals), "/brief"),
+        ("collection problems, last 24h", len(data.problems), "/brief"),
+    ]
 
 
 @router.get("/")
@@ -36,6 +49,7 @@ def dashboard(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
         ("propagation cases", _count(conn, "SELECT COUNT(*) FROM trace_cases"), "/trace"),
         ("domains under watch", _count(conn, "SELECT COUNT(*) FROM domain_domains"), "/domains"),
     ]
+    stats = _attention(conn) + stats
     reports = scan_reports()[:8]
     return render(
         request,

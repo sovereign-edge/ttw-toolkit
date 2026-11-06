@@ -22,6 +22,8 @@ telegram_ (public Telegram channel previews: posts, views over time, edits, remo
 domain_ and opsec_ (RDAP, DNS, certificate transparency and hosting over time for the domains of
 a case, shared infrastructure as prompts; the operator's egress and resolver check),
 runner_ (the schedule: which periodic steps are due, run them behind the opsec gate, history),
+brief (start here for "what happened": one page across every tool for a window, with signals
+and collection problems on top; the scheduled run writes one each day),
 watch_ (official sources and alerts), reddit_ (thread reception; live use needs research
 credentials, fixtures=true demonstrates on sample data), trace_ (story propagation and
 mutation ledger; candidates for human verification, not findings), search/story_ (full-text
@@ -37,6 +39,11 @@ TOOLS: list[tuple[Callable, str]] = [
         tools.toolkit_status,
         "Counts across all tools, data directory, and which research credentials are present.",
     ),
+    (
+        tools.brief,
+        "Start here. One page for a window of time across every tool: signals (tracked pages that changed text, official alert hits, Telegram posts edited or no longer shown, domain infrastructure changes), collection problems (refusals, failing sources, failed runner steps, opsec gate holds), counts per area and the detail tables. since is an interval (24h, 48h, 7d) or 'last' for everything since the last written brief. Reads only; write=true also saves it as a report and records the window.",
+    ),
+    (tools.brief_history, "Briefs written so far with their windows and signal and problem counts."),
     (
         tools.reports_list,
         "List the Markdown reports written by the tools, optionally for one tool (archiver, bsky-monitor, telegram-collector, official-watch, reddit-collector, propagation-tracer, citation-tracer, story, domain-intel).",
@@ -166,7 +173,7 @@ TOOLS: list[tuple[Callable, str]] = [
     (tools.opsec_checklist, "The operator opsec checklist (VPN, profiles, rate limits, publishing)."),
     (
         tools.runner_steps,
-        "The schedule: every periodic step in run order (archiver due captures, official sources, Bluesky pull and snapshot, Telegram pull, Reddit run, domain lookups, search index, evidence manifest, digests) with interval, arguments, whether it is due, and its last outcome; plus the opsec gate policy.",
+        "The schedule: every periodic step in run order (archiver due captures, official sources, Bluesky pull and snapshot, Telegram pull, Reddit run, domain lookups, search index, evidence manifest, digests, the daily brief) with interval, arguments, whether it is due, and its last outcome; plus the opsec gate policy.",
     ),
     (
         tools.runner_run,

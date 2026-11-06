@@ -103,3 +103,18 @@ def test_reddit_fixture_search_and_report(data_dir):
     report = tools.reddit_report(first_id, anonymise=True)
     assert report.startswith("# Reddit thread report") and "user_1" in report
     assert "credentials" in tools.reddit_status().lower()
+
+
+def test_brief_tools(data_dir):
+    assert tools.brief_history() == "No brief written yet."
+    shown = tools.brief()
+    assert shown.startswith("# Brief: ") and "## Needs attention" in shown and "- (none)" in shown
+    assert "or 'last'" in tools.brief("yesterday")
+    assert tools.brief_history() == "No brief written yet."  # showing one writes nothing
+    tools.telegram_add_term("hotline", "s")
+    written = tools.brief("last", write=True)
+    assert "- window: 24h (no earlier brief)" in written and "Written to " in written
+    assert list((data_dir / "reports" / "brief").glob("*_brief-*.md"))
+    assert "| 0 | 0 |" in tools.brief_history()
+    assert "daily-brief" in tools.runner_steps()
+    assert chr(0x2014) not in shown + written

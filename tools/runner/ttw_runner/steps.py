@@ -218,6 +218,13 @@ def domain_report(ctx: StepContext) -> str:
     return f"wrote {intel.write_report().name}"
 
 
+def daily_brief(ctx: StepContext) -> str:
+    from ttw_brief.core import LAST, Brief
+
+    r = Brief(**_local_kwargs(ctx)).write(str(ctx.args.get("since") or LAST))
+    return f"wrote {r.path.name}: {r.data.attention_text().splitlines()[0]}"
+
+
 REGISTRY: tuple[Step, ...] = (
     Step(
         "archiver-due",
@@ -337,5 +344,14 @@ REGISTRY: tuple[Step, ...] = (
         DAY,
         False,
         domain_report,
+    ),
+    Step(
+        "daily-brief",
+        "brief",
+        "Write the cross-tool brief: what changed since the last one and what needs attention.",
+        DAY,
+        False,
+        daily_brief,
+        args={"since": "last"},
     ),
 )

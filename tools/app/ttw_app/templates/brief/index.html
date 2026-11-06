@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Brief, ttw-toolkit{% endblock %}
+{% macro cell(c) -%}
+{%- if c is link -%}
+  {%- if c.app -%}<a href="{{ c.app }}">{{ c.text }}</a>{% if c.url %} <a class="muted" href="{{ c.url }}" rel="noreferrer noopener" target="_blank" title="open the source in a new tab">source</a>{% endif %}
+  {%- elif c.url -%}<a href="{{ c.url }}" rel="noreferrer noopener" target="_blank">{{ c.text }}</a>
+  {%- else -%}{{ c.text }}{%- endif -%}
+{%- elif c is none -%}
+{%- else -%}{{ c }}{%- endif -%}
+{%- endmacro %}
+{% block content %}
+<h2>Brief</h2>
+<p class="sub">What changed across every tool, read live from what is already stored. Nothing is fetched. Window: <span class="mono">{{ start }}</span> to <span class="mono">{{ end }}</span> ({{ data.since }}).</p>
+
+<div class="actions">
+<form method="get" action="/brief" class="row">
+  <div><label>Window</label><select name="since" onchange="this.form.submit()">{% for value, label in windows %}<option value="{{ value }}" {{ 'selected' if value == since else '' }}>{{ label }}</option>{% endfor %}</select></div>
+  <div><button class="quiet">Show</button></div>
+</form>
+<form method="post" action="/brief/write" class="row">
+  <input type="hidden" name="since" value="{{ since }}">
+  <div><button>Write as report</button></div>
+</form>
+</div>
+
+<div class="two">
+<div class="card">
+<h3 style="margin-top:0">Signals <span class="tag {{ 'warn' if data.signals else 'ok' }}">{{ data.signals|length }}</span></h3>
+{% if data.signals %}
+<ul style="margin:0;padding-left:18px">
+{% for s in data.sections %}{% for line in s.signals %}
+<li><a href="#{{ s.key }}"><strong>{{ s.title }}</strong></a>: {{ line }}</li>
+{% endfor %}{% endfor %}
+</ul>
+{% else %}<p class="muted" style="margin:0">None: no tracked page changed, no alert rule hit, no post was edited or removed, no domain moved.</p>{% endif %}
+</div>
+<div class="card">
+<h3 style="margin-top:0">Collection problems <span class="tag {{ 'bad' if data.problems else 'ok' }}">{{ data.problems|length }}</span></h3>
+{% if data.problems %}
+<ul style="margin:0;padding-left:18px">
+{% for s in data.sections %}{% for line in s.problems %}
+<li><a href="#{{ s.key }}"><strong>{{ s.title }}</strong></a>: {{ line }}</li>
+{% endfor %}{% endfor %}
+</ul>
+{% else %}<p class="muted" style="margin:0">None.</p>{% endif %}
+</div>
+</div>
+
+<h3>At a glance</h3>
+<table>
+<tr><th>Area</th><th>In the window</th><th></th></tr>
+{% for s in data.shown %}
+<tr><td><a href="#{{ s.key }}">{{ s.title }}</a></td><td>{{ s.counts|counts_text }}</td><td><a class="muted" href="{{ s.app }}">open tool</a></td></tr>
+{% endfor %}
+</table>
+{% if data.quiet %}<p class="muted">Not in use (nothing on a watchlist, nothing stored): {% for s in data.quiet %}<a class="muted" href="{{ s.app }}">{{ s.title }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}</p>{% endif %}
+
+{% for s in data.shown %}
+<h3 id="{{ s.key }}">{{ s.title }} <a class="muted" style="font-size:12px;font-weight:400" href="{{ s.app }}">open tool</a></h3>
+{% for b in s.blocks %}
+<p style="margin:14px 0 6px"><strong>{{ b.title }}</strong></p>
+{% if b.rows %}
+<table>
+<tr>{% for h in b.headers %}<th>{{ h }}</th>{% endfor %}</tr>
+{% for row in b.rows %}
+<tr>{% for c in row %}{% set tight = c is number or (c is string and c|length <= 24) or (c is link and c.text|length <= 30) %}<td{% if tight %} style="white-space:nowrap"{% endif %}>{{ cell(c) }}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+{% if b.more %}<p class="muted">{{ b.more }} more left out; the tool's page has all.</p>{% endif %}
+{% else %}<p class="muted" style="margin:0">{{ b.empty }}</p>{% endif %}
+{% endfor %}
+{% endfor %}
+
+<h3>Briefs written</h3>
+{% if history %}
+<table>
+<tr><th>Written (UTC)</th><th>Window</th><th>Signals</th><th>Problems</th><th>Report</th></tr>
+{% for h in history %}
+<tr><td class="mono">{{ h.generated_at }}</td><td class="mono">{{ h.window_start }} to {{ h.window_end }}</td><td>{{ h.signals }}</td><td>{{ h.problems }}</td>
+<td>{% if h.report_path %}<a href="/{{ h.report_path }}">{{ h.report_path.split('/')[-1] }}</a>{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% else %}<p class="muted">No brief written yet. The scheduled run writes one a day; the button above writes one now.</p>{% endif %}
+{% endblock %}
