@@ -61,6 +61,7 @@ class IndexSummary:
     added: int = 0
     updated: int = 0
     skipped: int = 0
+    removed: int = 0
     by_kind: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
@@ -404,9 +405,11 @@ class Search:
                 for r in conn.execute("SELECT kind, ref, content_sha256 FROM search_indexed")
             }
         stamp = iso_z(self.now())
+        current: set[tuple[str, str]] = set()
         for doc in self.documents():
             digest = doc.content_hash()
             key = (doc.kind, doc.ref)
+            current.add(key)
             previous = known.get(key)
             if previous == digest:
                 summary.count(doc.kind, "skipped")
@@ -427,6 +430,12 @@ class Search:
                 (doc.kind, doc.ref, stamp, digest),
             )
             summary.count(doc.kind, "updated" if previous is not None else "added")
+        # A document that is no longer produced (a post edited down to nothing, a
+        # report that was deleted) must not keep answering searches with its old text.
+        for kind, ref in set(known) - current:
+            conn.execute("DELETE FROM search_docs WHERE kind = ? AND ref = ?", (kind, ref))
+            conn.execute("DELETE FROM search_indexed WHERE kind = ? AND ref = ?", (kind, ref))
+            summary.removed += 1
         conn.commit()
         return summary
 
@@ -508,7 +517,7 @@ class Search:
         if kind == "reddit_post":
             return f"/reddit/{ref}"
         if kind == "telegram_post":
-            return f"/telegram?channel={ref.split('/', 1)[0]}"
+            return f"/telegram?channel={ref.split('/', 1)[0]}&ref={ref}"
         if kind == "reddit_comment":
             row = self.conn.execute(
                 "SELECT post_id FROM reddit_comments WHERE id = ?", (ref,)

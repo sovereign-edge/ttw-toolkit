@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 
 from fastapi import APIRouter, Depends, Form, Request
+from ttw_telegram import digest as tg_digest
 from ttw_telegram import preview
 from ttw_telegram.core import TelegramCollector
 
@@ -31,6 +32,7 @@ def index(
     set_name: str = "",
     channel: str = "",
     since: str = "7d",
+    ref: str = "",
     conn: sqlite3.Connection = Depends(get_conn),
 ):
     col = _col(conn)
@@ -45,6 +47,12 @@ def index(
             channel_filter = preview.normalise_username(channel)
         except ValueError as exc:
             err = str(exc)
+    one = None
+    if ref.strip():
+        try:
+            one = preview.post_ref(*preview.parse_post_ref(ref))
+        except ValueError as exc:
+            err = str(exc)
     return render(
         request,
         "telegram/index.html",
@@ -55,11 +63,18 @@ def index(
         channel=channel,
         since=since,
         err=err or request.query_params.get("err"),
-        posts=col.posts(
+        ref=one,
+        # a link from search or a story names one post: show it however old it is
+        posts=col.posts(ref=one, limit=1)
+        if one
+        else col.posts(
             set_name=set_name or None, since_seconds=since_s, channel=channel_filter, limit=150
         ),
         channels=col.channels(),
-        edits=col.edits(since_seconds=since_s)[:50],
+        edits=[
+            {"seen_at": e["seen_at"], "ref": e["ref"], "sides": tg_digest.edit_sides(e, 600)}
+            for e in col.edits(since_seconds=since_s)[:50]
+        ],
         missing=col.missing(since_seconds=since_s)[:50],
     )
 

@@ -20,3 +20,6 @@ data/warc/
 data/manifests/
 data/exports/
 data/incoming/
+data/runner.lock
+data/runner.log
+data/*.migrate.lock

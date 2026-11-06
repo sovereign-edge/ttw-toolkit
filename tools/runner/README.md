@@ -74,6 +74,10 @@ local resolvers, graded against `TTW_OPSEC_EXPECT` and `TTW_OPSEC_FORBID`.
   an unset expectation is a warning.
 - `off`: no check.
 
+The expectations are read from the environment or the repo's `.env`, and they are read
+the same way wherever a run starts: `ttw-run`, the web app's Schedule page and the
+connector. A run started from the app is held back by the same check as a scheduled one.
+
 Held-back steps are recorded as skipped and stay due, so the next run tries again. The
 local steps run regardless. If the check itself breaks, that counts as a failure. A run
 with only local steps does not run the check. Every check is stored with its captures
@@ -108,9 +112,19 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.sovereignedge.ttw-ru
 ```
 
 launchd starts jobs with an almost empty environment, so `ttw-run` reads the repo's
-`.env` itself (keys that are not already set; values are never printed). Put the opsec
-expectations and any research credentials there. An agent only runs while you are
-logged in, and a laptop that sleeps runs the missed interval once on wake.
+`.env` itself (keys that are not already set; values are never printed), as do the web
+app and the connector. Put the opsec expectations and any research credentials there. A
+quoted value may be followed by a comment. An agent only runs while you are logged in,
+and a laptop that sleeps runs the missed interval once on wake.
+
+A step's interval is measured from the start of the run that last executed it, with a
+little slack (a twentieth of the interval, five minutes at most). A scheduler never
+fires at exactly the same second, and without the slack an hourly step on a 30 minute
+tick would miss every other turn by a few seconds and run every 90 minutes.
+
+`ttw-run due` and `ttw-run now` exit 0 after a clean run, 3 when another run holds the
+lock, and 4 when the run finished but a step failed or the opsec gate held the network
+steps back.
 
 ## Python API
 
@@ -151,6 +165,7 @@ have their own tests.
 
 - A daemon. The runner is a command that exits; launchd or cron provides the clock.
 - Retrying a failed step within a run, or alerting. `history` and `data/runner.log` are
-  the record; wire your own notification to the exit status if you want one.
+  the record, and the daily brief lists failed steps and gate holds; wire your own
+  notification to the exit status (4) if you want one.
 - Installing the LaunchAgent. That changes this Mac's persistent configuration and is
   the operator's step.

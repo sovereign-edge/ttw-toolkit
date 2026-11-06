@@ -39,6 +39,9 @@ def test_every_shipped_step_runs_on_an_empty_database(data_dir):
     assert by["search-index"].status == "ok" and "added" in by["search-index"].result
     assert by["evidence-warc-sync"].status == "ok"
     assert by["evidence-manifest"].status == "ok" and by["evidence-manifest"].result.startswith("manifest 2026-11-05")
+    # a day with no captures gets no manifest of its own
+    assert "2026-11-04" not in by["evidence-manifest"].result
+    assert not (data_dir / "manifests" / "2026-11-04.sha256").exists()
     assert by["bsky-digest"].status == "skipped" and by["telegram-digest"].status == "skipped"
     assert by["watch-digest"].status == "ok" and by["watch-digest"].result.startswith("wrote 2026-11-05_digest")
     assert by["domain-report"].status == "skipped"
@@ -92,3 +95,34 @@ def test_the_brief_step_reports_on_the_run_it_closes(data_dir):
     assert "| telegram-pull | held back by the opsec gate (fail) | 1 |" in text
     assert Brief(conn=r.conn, data_dir=data_dir, now=NOW).last()["window_end"] == "2026-11-05T09:00:00Z"
     assert r.set("daily-brief", args={"since": "48h"})["args"] == {"since": "48h"}
+
+
+def test_the_manifest_step_goes_back_for_yesterdays_late_captures(data_dir):
+    from ttw_evidence.core import Evidence
+
+    r = _runner(data_dir)
+
+    def capture(name: str, at: str) -> None:
+        raw = store.write_raw(data_dir / "raw" / "archiver" / name, name.encode())
+        store.insert_capture(
+            r.conn,
+            store.CaptureRow(
+                tool="archiver", requested_url=f"https://desk.example/{name}", final_url=f"https://desk.example/{name}",
+                status=200, captured_at=at, sha256=store.sha256_hex(name.encode()),
+                raw_path=str(raw.relative_to(data_dir)), text_path=None, lang=None,
+            ),
+            data_dir,
+        )
+
+    capture("morning.html", "2026-11-04T08:00:00Z")
+    yesterday = Evidence(conn=r.conn, data_dir=data_dir, now=NOW.replace(day=4))
+    assert yesterday.manifest().lines >= 1  # yesterday's run, at 09:00
+    capture("evening.html", "2026-11-04T15:00:00Z")  # arrives after that manifest
+    capture("today.html", "2026-11-05T08:30:00Z")
+    result = r.run(["evidence-manifest"]).steps[0]
+    assert result.status == "ok"
+    assert result.result.startswith("manifest 2026-11-05: ") and "; manifest 2026-11-04: " in result.result
+    text = (data_dir / "manifests" / "2026-11-04.sha256").read_text(encoding="utf-8")
+    assert "evening.html" in text and "morning.html" in text
+    # nothing new for yesterday: only today's manifest is mentioned
+    assert "2026-11-04" not in r.run(["evidence-manifest"]).steps[0].result

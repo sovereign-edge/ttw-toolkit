@@ -54,6 +54,17 @@ def _fmt(v: object) -> str:
     return str(v)
 
 
+_MARKUP_RE = re.compile(r"([\\`*_\[\]<>])")
+
+
+def plain(text: object) -> str:
+    """Text taken from a page, a post or a server response, made safe to place in a
+    Markdown report: the characters that would start markup are escaped, so it renders
+    as the words it is. Without this a post containing image or link syntax becomes a
+    remote image or a relabelled link in the report."""
+    return _MARKUP_RE.sub(r"\\\1", "" if text is None else str(text))
+
+
 def table(headers: Iterable[str], rows: Iterable[Iterable[object]]) -> str:
     headers = list(headers)
     out = ["| " + " | ".join(headers) + " |", "|" + "|".join(" --- " for _ in headers) + "|"]

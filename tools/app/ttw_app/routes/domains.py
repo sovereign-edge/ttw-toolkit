@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from ttw_domain import opsec
@@ -101,7 +102,7 @@ def add_case(kind: str = Form(...), slug: str = Form(...), conn=Depends(get_conn
     except LookupError as exc:
         return redirect("/domains", err=str(exc))
     return redirect(
-        f"/domains?label={kind}:{slug.strip()}",
+        f"/domains?label={quote(f'{kind}:{slug.strip()}')}",
         msg=f"{kind}:{slug.strip()}: added {len(s.added)}, already {len(s.already)}, "
         f"skipped {len(s.skipped)}.",
     )
@@ -125,7 +126,9 @@ def run(request: Request, label: str = Form(""), domains: str = Form(""), ct: st
     job_id = request.app.state.runner.submit(
         TOOL, "run", job, {"label": label, "domains": domains, "ct": use_ct}
     )
-    return redirect(f"/domains?label={label}", msg=f"Lookups queued as job {job_id}.")
+    return redirect(
+        f"/domains?label={quote(label.strip())}", msg=f"Lookups queued as job {job_id}."
+    )
 
 
 @router.post("/report")

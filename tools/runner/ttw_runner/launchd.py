@@ -7,6 +7,7 @@ configuration, so that step is the operator's: the instructions say exactly what
 from __future__ import annotations
 
 import plistlib
+import shlex
 import shutil
 from pathlib import Path
 
@@ -59,26 +60,42 @@ def agent_path(label: str = LABEL) -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
 
 
+def cron_schedule(every_seconds: int) -> str:
+    """The five cron fields nearest to an interval: minutes, whole hours, or whole days."""
+    minutes = max(1, every_seconds // 60)
+    if minutes < 60:
+        return f"*/{minutes} * * * *"
+    hours = minutes // 60
+    if hours < 24:
+        return f"0 */{hours} * * *" if hours > 1 else "0 * * * *"
+    days = hours // 24
+    return f"0 0 */{days} * *" if days > 1 else "0 0 * * *"
+
+
 def instructions(
-    written_to: Path | None, every_seconds: int, repo_root: Path, label: str = LABEL
+    written_to: Path | None,
+    every_seconds: int,
+    repo_root: Path,
+    label: str = LABEL,
+    data_dir: Path | None = None,
 ) -> str:
     target = agent_path(label)
-    source = written_to or Path("<the file you saved>")
-    minutes = max(1, every_seconds // 60)
-    cron = f"*/{minutes}" if minutes < 60 else "0"
-    hours = "*" if minutes < 60 else f"*/{max(1, minutes // 60)}"
+    source = shlex.quote(str(written_to)) if written_to else "<the file you saved>"
+    log = (data_dir or repo_root / "data") / "runner.log"
+    q_target, q_log = shlex.quote(str(target)), shlex.quote(str(log))
     return "\n".join(
         [
             "To install (macOS, per user; nothing here has been installed):",
-            f"  cp {source} {target}" if source != target else f"  (already at {target})",
-            f"  launchctl bootstrap gui/$(id -u) {target}",
+            f"  cp {source} {q_target}" if written_to != target else f"  (already at {target})",
+            f"  launchctl bootstrap gui/$(id -u) {q_target}",
             f"  launchctl print gui/$(id -u)/{label} | head -20   # check it loaded",
             "To run it once now:",
             f"  launchctl kickstart gui/$(id -u)/{label}",
             "To remove:",
-            f"  launchctl bootout gui/$(id -u)/{label} && rm {target}",
-            "Output goes to data/runner.log; `ttw-run history` shows what each run did.",
+            f"  launchctl bootout gui/$(id -u)/{label} && rm {q_target}",
+            f"Output goes to {log}; `ttw-run history` shows what each run did.",
             "On Linux, the cron equivalent:",
-            f"  {cron} {hours} * * * cd {repo_root} && uv run ttw-run due >> data/runner.log 2>&1",
+            f"  {cron_schedule(every_seconds)} cd {shlex.quote(str(repo_root))} && "
+            f"uv run ttw-run due >> {q_log} 2>&1",
         ]
     )

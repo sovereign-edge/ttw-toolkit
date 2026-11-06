@@ -5,7 +5,7 @@ import pytest
 from click.testing import CliRunner
 from ttw_runner import cli, envfile, launchd
 
-from .conftest import make_runner
+from .conftest import gate_returning, make_runner
 
 
 def test_plist_runs_due_through_uv():
@@ -23,6 +23,18 @@ def test_plist_runs_due_through_uv():
     assert "nothing here has been installed" in text and "launchctl bootstrap gui/$(id -u)" in text
     assert "launchctl bootout" in text and "*/30 * * * * cd /repo/ttw-toolkit && uv run ttw-run due" in text
     assert "0 */6 * * *" in launchd.instructions(None, 6 * 3600, Path("/r"))
+    assert "Output goes to /repo/ttw-toolkit/data/runner.log" in text
+
+
+def test_instructions_survive_spaces_and_another_data_directory():
+    text = launchd.instructions(Path("/Users/a b/out.plist"), 1800, Path("/Users/a b/ttw"), data_dir=Path("/Volumes/My Disk/ttw"))
+    assert "cp '/Users/a b/out.plist' " in text
+    assert "cd '/Users/a b/ttw' && uv run ttw-run due >> '/Volumes/My Disk/ttw/runner.log' 2>&1" in text
+    assert "Output goes to /Volumes/My Disk/ttw/runner.log" in text
+    # cron has no "every 24 hours" in the hour field
+    assert [launchd.cron_schedule(s) for s in (60, 1800, 3600, 6 * 3600, 86400, 7 * 86400)] == [
+        "*/1 * * * *", "*/30 * * * *", "0 * * * *", "0 */6 * * *", "0 0 * * *", "0 0 */7 * *",
+    ]
 
 
 def test_envfile_fills_only_what_is_missing(tmp_path):
@@ -44,6 +56,28 @@ def test_envfile_fills_only_what_is_missing(tmp_path):
         "INLINE": "value",
     }
     assert envfile.load(tmp_path / "missing", env) == []
+
+
+def test_envfile_values_that_used_to_keep_their_quotes(tmp_path):
+    """A quoted value with a trailing comment kept its quotes, so a forbidden network
+    written that way never matched anything."""
+    text = (
+        "\ufeffFIRST=one\n"
+        'TTW_OPSEC_FORBID="Comcast" # home ISP\n'
+        "SINGLE='a # b'   # note\n"
+        "export\tTABBED=yes\n"
+        'EQUALS="a=b"\r\n'
+        'OPEN="unclosed value\n'
+        "export NOT A KEY=x\n"
+    )
+    assert envfile.parse(text) == {
+        "FIRST": "one",
+        "TTW_OPSEC_FORBID": "Comcast",
+        "SINGLE": "a # b",
+        "TABBED": "yes",
+        "EQUALS": "a=b",
+        "OPEN": '"unclosed value',
+    }
 
 
 def run(runner, *args):
@@ -90,6 +124,17 @@ def test_cli_round_trip(data_dir, tmp_path):
     assert r.exit_code != 0 and "at least 60 seconds" in r.output
     r = run(runner, "launchd")
     assert r.output.startswith("<?xml") and "com.sovereignedge.ttw-run" in r.output
+
+
+def test_cli_exit_status_says_when_a_run_needs_attention(data_dir):
+    calls = []
+    runner = make_runner(data_dir, calls)
+    r = run(runner, "due")  # net-b raises in the fake registry
+    assert r.exit_code == 4 and "[failed] net-b" in r.output
+    held = make_runner(data_dir, calls, gate=gate_returning("fail"))
+    r = run(held, "now", "net-a", "local-c")
+    assert r.exit_code == 4 and "held back by the opsec gate (fail)" in r.output
+    assert run(make_runner(data_dir, calls), "now", "local-c", "local-skip").exit_code == 0
 
 
 def test_cli_reports_a_busy_runner(data_dir):

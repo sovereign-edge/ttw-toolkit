@@ -86,9 +86,23 @@ What a browser capture does not do:
   The tool never renders a refused URL on its own.
 - It is not a plain fetch. The browser runs the page's scripts and loads images, fonts
   and embeds, so every host the page uses sees a request from this machine.
-  `TTW_BROWSER_BLOCK_THIRD_PARTY=1` aborts requests outside the page's own domain.
+  `TTW_BROWSER_BLOCK_THIRD_PARTY=1` aborts requests outside the page's own site: the
+  address asked for and the address the page settled on. A redirect is followed before
+  it can be inspected, so the first hop of a redirect to another site still goes out.
 - Its text differs from the server HTML at embeds, like a browser-saved copy (see the
   caveat below), so a diff between a fetch and a browser capture shows that.
+
+What is stored is what the reader ended on. A page that replaces itself after loading
+(a script or a meta refresh sending the reader on) is recorded with the address, status
+and headers of the last document, so a hop that ends on a 403 page is a refusal, not a
+capture of the first page; the note says the page replaced itself and the earlier
+documents are in the redirect history. The stored body is the DOM serialised as UTF-8,
+whatever the server sent, so the headers that described the server's bytes (type and
+charset, length, encoding, validators) are kept under `x-ttw-original-*` and the stored
+`content-type` says UTF-8. A screenshot that fails is a note on a good capture, not an
+error. A page whose script never yields is given up on after a few seconds, and a server
+that never answers leaves no blank page behind. Only `http` and `https` addresses can be
+tracked or rendered.
 
 ### Refusals and manual import
 

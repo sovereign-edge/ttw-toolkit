@@ -25,6 +25,13 @@ DEFAULT_SINCE = "24h"
 LAST = "last"
 # "Since last" never reaches further back than this, however old the previous brief is.
 MAX_LAST = 7 * 86400
+MAX_WINDOW = 3660 * 86400
+
+
+def _bounded(seconds: int) -> int:
+    if seconds > MAX_WINDOW:
+        raise ValueError("bad interval: a window of at most ten years")
+    return seconds
 
 
 @dataclass
@@ -87,22 +94,34 @@ class Brief:
             "SELECT * FROM brief_runs ORDER BY id DESC LIMIT 1"
         ).fetchone()
 
+    def last_chained(self) -> sqlite3.Row | None:
+        """The most recent brief written for 'last': where the next one picks up. A brief
+        written for a fixed interval is a one-off look and does not move this point."""
+        return self.conn.execute(
+            "SELECT * FROM brief_runs WHERE since = ? ORDER BY id DESC LIMIT 1", (LAST,)
+        ).fetchone()
+
     def window(self, since: str | int = DEFAULT_SINCE) -> tuple[datetime, datetime, str]:
         """(start, end, label). since is an interval such as 24h or 7d, a number of
         seconds, or 'last' for everything after the previous written brief (24h when
         there is none, and never more than a week)."""
         end = self.now()
         if isinstance(since, int):
-            return end - timedelta(seconds=since), end, format_interval(since)
+            return end - timedelta(seconds=_bounded(since)), end, format_interval(since)
         text = str(since or DEFAULT_SINCE).strip().lower()
         if text != LAST:
-            seconds = parse_interval(text)
+            seconds = _bounded(parse_interval(text))
             return end - timedelta(seconds=seconds), end, format_interval(seconds)
-        row = self.last()
+        row = self.last_chained()
         previous = parse_dt(row["window_end"]) if row is not None else None
-        if previous is None or previous >= end:
-            seconds = parse_interval(DEFAULT_SINCE)
-            return end - timedelta(seconds=seconds), end, f"{DEFAULT_SINCE} (no earlier brief)"
+        fallback = end - timedelta(seconds=parse_interval(DEFAULT_SINCE))
+        if previous is None:
+            return fallback, end, f"{DEFAULT_SINCE} (no earlier brief)"
+        if previous == end:
+            # written a moment ago: there is nothing new, not another full day to repeat
+            return end, end, "since the last brief (written this second)"
+        if previous > end:
+            return fallback, end, f"{DEFAULT_SINCE} (the last brief is dated later than now)"
         if (end - previous).total_seconds() > MAX_LAST:
             return (
                 end - timedelta(seconds=MAX_LAST),
@@ -148,6 +167,7 @@ class Brief:
 
     def write(self, since: str | int = LAST) -> BriefResult:
         """Write the brief as a report and record its window."""
+        asked = format_interval(since) if isinstance(since, int) else str(since).strip().lower()
         body, params, counts, data = self.markdown(since)
         # Two briefs in the same minute get different files; an earlier one is never replaced.
         slug, n = f"brief-{data.end:%H%M}", 1
@@ -170,7 +190,7 @@ class Brief:
             stored = str(path)
         cur = self.conn.execute(
             "INSERT INTO brief_runs(generated_at, window_start, window_end, signals, problems, "
-            "counts_json, report_path) VALUES (?,?,?,?,?,?,?)",
+            "counts_json, report_path, since) VALUES (?,?,?,?,?,?,?,?)",
             (
                 iso_z(self.now()),
                 iso_z(data.start),
@@ -179,6 +199,7 @@ class Brief:
                 len(data.problems),
                 json.dumps({s.key: s.counts for s in data.sections}, ensure_ascii=False),
                 stored,
+                asked,
             ),
         )
         self.conn.commit()

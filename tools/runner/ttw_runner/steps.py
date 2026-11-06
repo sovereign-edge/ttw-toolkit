@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from ttw_core.fetch import Fetcher
@@ -159,7 +159,9 @@ def search_index(ctx: StepContext) -> str:
     from ttw_story.search import Search
 
     s = Search(**_local_kwargs(ctx)).index()
-    return f"{s.added} added, {s.updated} updated, {s.skipped} unchanged"
+    return f"{s.added} added, {s.updated} updated, {s.skipped} unchanged" + (
+        f", {s.removed} removed" if s.removed else ""
+    )
 
 
 def evidence_warc_sync(ctx: StepContext) -> str:
@@ -175,11 +177,26 @@ def evidence_warc_sync(ctx: StepContext) -> str:
 def evidence_manifest(ctx: StepContext) -> str:
     from ttw_evidence.core import Evidence
 
-    r = Evidence(**_local_kwargs(ctx)).manifest()
-    state = "written" if r.changed else "unchanged"
-    return f"manifest {r.date}: {r.lines} files, {state}" + (
-        f", {len(r.missing)} missing" if r.missing else ""
-    )
+    ev = Evidence(**_local_kwargs(ctx))
+    # Yesterday first: whatever was captured after yesterday's manifest was written is
+    # in no manifest until that day's file is written again (it supersedes, and is left
+    # alone when nothing was added).
+    yesterday = (ev.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    parts = []
+    for date in (yesterday, None):
+        if date is not None and ev.current_manifest(date) is None:
+            present, missing = ev.files_for_day(date)
+            if not present and not missing:
+                continue  # nothing was captured that day: no empty manifest for it
+        r = ev.manifest(date)
+        if date is not None and not r.changed:
+            continue
+        state = "written" if r.changed else "unchanged"
+        parts.append(
+            f"manifest {r.date}: {r.lines} files, {state}"
+            + (f", {len(r.missing)} missing" if r.missing else "")
+        )
+    return "; ".join(reversed(parts))
 
 
 def bsky_digest(ctx: StepContext) -> str:

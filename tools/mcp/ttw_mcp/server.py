@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 from mcp.server.mcpserver import MCPServer
 
+from ttw_core import envfile
 from ttw_mcp import __version__, tools
 from ttw_mcp.tools_evidence import EVIDENCE_TOOLS
 
@@ -331,6 +332,9 @@ def build_server() -> MCPServer:
 
 
 def main() -> None:
+    # A GUI app starts the connector without a shell profile: read the repo's .env so
+    # research credentials and the opsec expectations are the ones the CLI would see.
+    envfile.load_repo_env()
     build_server().run(transport="stdio")
 
 

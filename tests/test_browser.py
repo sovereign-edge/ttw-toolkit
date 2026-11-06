@@ -132,3 +132,80 @@ def test_options_follow_env_and_arguments(fetcher, monkeypatch):
         .block_third_party
         is False
     )
+
+
+class ScriptedEngine:
+    """Returns whatever RawRender it was given, or raises what it was given."""
+
+    def __init__(self, raw=None, exc: Exception | None = None) -> None:
+        self.raw, self.exc, self.calls = raw, exc, []
+
+    def __call__(self, url: str, opts: RenderOptions) -> RawRender:
+        self.calls.append(url)
+        if self.exc is not None:
+            raise self.exc
+        return self.raw
+
+
+def test_only_web_addresses_reach_the_browser(fetcher):
+    engine = FakeEngine()
+    bf = BrowserFetcher(engine=engine, fetcher=fetcher)
+    for url in ("file:///etc/hosts", "chrome://version", "view-source:https://site.test/", "ftp://site.test/x"):
+        r = bf.render(url)
+        assert not r.ok and r.body == b"" and r.error == "only http and https addresses are rendered", url
+    assert engine.calls == []
+
+
+def test_half_a_surrogate_pair_in_the_dom_does_not_sink_the_capture(fetcher):
+    raw = RawRender(final_url=f"{SITE}/story", status=200, headers=[], html="<p>cut mid-emoji \ud83d</p>", engine="fake 1")
+    r = BrowserFetcher(engine=ScriptedEngine(raw), fetcher=fetcher).render(f"{SITE}/story")
+    assert r.ok and r.body == b"<p>cut mid-emoji ?</p>" and r.sha256 == sha256_hex(r.body)
+
+
+def test_headers_stored_with_a_rendered_dom_describe_the_dom(fetcher):
+    served = [
+        ("Content-Type", "text/html; charset=GB2312"),
+        ("Content-Length", "5120"),
+        ("Content-Encoding", "gzip"),
+        ("ETag", '"abc"'),
+        ("Server", "nginx"),
+        ("Date", "Thu, 05 Nov 2026 09:00:00 GMT"),
+    ]
+    raw = RawRender(final_url=f"{SITE}/story", status=200, headers=served, html="<p>中文</p>", engine="chrome 157")
+    r = BrowserFetcher(engine=ScriptedEngine(raw), fetcher=fetcher).render(f"{SITE}/story")
+    assert dict(r.headers) == {
+        "x-ttw-original-content-type": "text/html; charset=GB2312",
+        "x-ttw-original-content-length": "5120",
+        "x-ttw-original-content-encoding": "gzip",
+        "x-ttw-original-etag": '"abc"',
+        "Server": "nginx",
+        "Date": "Thu, 05 Nov 2026 09:00:00 GMT",
+        "content-type": "text/html; charset=utf-8",
+        "x-ttw-rendered-dom": "chrome 157",
+    }
+    assert r.body.decode("utf-8") == "<p>中文</p>"
+
+
+def test_a_failed_screenshot_is_a_warning_beside_a_good_capture(fetcher):
+    raw = RawRender(
+        final_url=f"{SITE}/story", status=200, headers=[], html=HTML, engine="chrome 157",
+        warning="screenshot failed: Timeout 45000ms exceeded.",
+    )
+    r = BrowserFetcher(engine=ScriptedEngine(raw), fetcher=fetcher).render(f"{SITE}/story")
+    assert r.ok and r.error is None and r.screenshot is None
+    assert r.warning == "screenshot failed: Timeout 45000ms exceeded."
+
+
+def test_a_browser_that_cannot_run_is_told_apart_from_a_capture_that_failed(fetcher, monkeypatch):
+    stuck = BrowserFetcher(engine=ScriptedEngine(exc=browser.BrowserUnavailable("chrome did not start")), fetcher=fetcher)
+    r = stuck.render(f"{SITE}/story")
+    assert r.unavailable and not r.ok and r.error == "browser unavailable: chrome did not start"
+    failed = BrowserFetcher(engine=ScriptedEngine(exc=RuntimeError("net::ERR_NAME_NOT_RESOLVED")), fetcher=fetcher)
+    r = failed.render(f"{SITE}/story")
+    assert not r.unavailable and r.error == "RuntimeError: net::ERR_NAME_NOT_RESOLVED"
+    # require() is the one check a loop makes before it starts
+    BrowserFetcher(engine=FakeEngine(), fetcher=fetcher).require()
+    monkeypatch.setenv("TTW_BROWSER_DISABLED", "1")
+    with pytest.raises(browser.BrowserUnavailable, match="TTW_BROWSER_DISABLED"):
+        BrowserFetcher(engine=FakeEngine(), fetcher=fetcher).require()
+    assert BrowserFetcher(engine=FakeEngine(), fetcher=fetcher).render(f"{SITE}/story").unavailable

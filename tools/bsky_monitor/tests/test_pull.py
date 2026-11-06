@@ -257,3 +257,19 @@ def test_unresolved_account_is_resolved_on_pull(data_dir, routes):
     s = mon.pull("s", since_seconds=7 * 86400)
     assert s.accounts_pulled == 1 and s.new_posts == 2
     assert mon.watchlist()["s"]["accounts"][0]["did"] == BELLINGCAT_DID
+
+
+def test_no_request_goes_out_while_a_write_is_open(watched):
+    """A request can wait on the rate limiter and the network; an open write would lock
+    the web app and the scheduled run out of the database for that long."""
+    fetch = watched.fetcher.get
+    open_writes = []
+
+    def get(url, *args, **kwargs):
+        open_writes.append(watched.conn.in_transaction)
+        return fetch(url, *args, **kwargs)
+
+    watched.fetcher.get = get
+    watched.pull(None)
+    watched.snapshot(days=7)
+    assert len(open_writes) >= 3 and not any(open_writes)

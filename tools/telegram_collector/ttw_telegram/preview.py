@@ -78,35 +78,59 @@ class Page:
 # references and URLs ------------------------------------------------------------------
 
 
-def normalise_username(text: str) -> str:
-    """'@Name', 'name', 'https://t.me/s/Name', 't.me/Name/12' -> 'name'. ValueError if not a
-    channel handle."""
+HOSTS = {"t.me", "telegram.me", "telegram.dog", "www.t.me"}
+# First path segments of t.me that are features, not channels.
+RESERVED = {
+    "s", "c", "joinchat", "addstickers", "addemoji", "addlist", "addtheme", "share", "proxy",
+    "socks", "login", "iv", "setlanguage", "confirmphone", "msg", "bg", "invoice", "boost",
+    "giftcode", "contact", "blog", "faq", "apps", "dl",
+}
+
+
+def _telegram_path(text: str) -> list[str] | None:
+    """Path segments of a Telegram link without the leading s/, or None when the text
+    is a bare handle. ValueError for a link to anywhere else: the first segment of some
+    other site's URL is not a channel."""
     raw = (text or "").strip()
-    if "/" in raw or raw.lower().startswith("t.me"):
-        if "://" not in raw:
-            raw = "https://" + raw.removeprefix("//")
-        parts = [p for p in urlsplit(raw).path.split("/") if p]
-        if parts and parts[0] == "s":
-            parts = parts[1:]
-        raw = parts[0] if parts else ""
+    if "/" not in raw and not raw.lower().startswith(("t.me", "telegram.me")):
+        return None
+    if "://" not in raw:
+        raw = "https://" + raw.removeprefix("//")
+    parts = urlsplit(raw)
+    if (parts.hostname or "").lower() not in HOSTS:
+        raise ValueError(f"not a Telegram link: {text!r}")
+    segments = [p for p in parts.path.split("/") if p]
+    if segments and segments[0] == "s":
+        segments = segments[1:]
+    return segments
+
+
+def _handle(raw: str, text: str) -> str:
     raw = raw.lstrip("@")
-    if not _USERNAME_RE.match(raw):
+    if not _USERNAME_RE.match(raw) or raw.lower() in RESERVED:
         raise ValueError(f"not a Telegram channel handle: {text!r}")
     return raw.lower()
+
+
+def normalise_username(text: str) -> str:
+    """'@Name', 'name', 'https://t.me/s/Name', 't.me/Name/12' -> 'name'. ValueError if not a
+    channel handle, a link to another site, or a t.me feature such as joinchat."""
+    segments = _telegram_path(text)
+    if segments is None:
+        return _handle((text or "").strip(), text)
+    return _handle(segments[0] if segments else "", text)
 
 
 def parse_post_ref(text: str) -> tuple[str, int]:
     """'channel/123', 'https://t.me/channel/123', 't.me/s/channel/123?x' -> ('channel', 123)."""
     raw = (text or "").strip()
-    if "://" in raw or raw.lower().startswith("t.me"):
-        if "://" not in raw:
-            raw = "https://" + raw
-        raw = "/".join(p for p in urlsplit(raw).path.split("/") if p)
-        raw = raw.removeprefix("s/")
-    parts = raw.lstrip("@").split("/")
+    if "://" in raw or raw.lower().startswith(("t.me", "telegram.me")):
+        parts = _telegram_path(raw) or []
+    else:
+        parts = raw.lstrip("@").split("/")
     if len(parts) != 2 or not parts[1].isdigit():
         raise ValueError(f"not a Telegram post reference: {text!r}")
-    return normalise_username(parts[0]), int(parts[1])
+    return _handle(parts[0], text), int(parts[1])
 
 
 def post_ref(username: str, post_id: int) -> str:
@@ -421,6 +445,29 @@ def media_summary(media: dict) -> list[str]:
         out.append("poll: " + (media["poll"].get("question") or ""))
     for note in media.get("notes") or []:
         out.append(note)
+    return out
+
+
+def link_signature(links: list[dict] | None) -> list[str]:
+    """The addresses a post's text links to, as a comparable list."""
+    return sorted({str(x.get("url") or x.get("href") or "") for x in links or []} - {""})
+
+
+def media_signature(media: dict | None) -> list[str]:
+    """What a post carries, in a form that only changes when the post was edited: how
+    many photos, each video's length, file names, the poll question. Addresses of media
+    files and the link preview are left out, because Telegram's servers change those on
+    their own."""
+    media = media or {}
+    out: list[str] = []
+    if media.get("photos"):
+        out.append(f"photos x{len(media['photos'])}")
+    for v in media.get("videos") or []:
+        out.append("video" + (f" {v['duration']}" if v.get("duration") else ""))
+    for d in media.get("documents") or []:
+        out.append("file: " + str(d.get("title") or ""))
+    if media.get("poll"):
+        out.append("poll: " + str(media["poll"].get("question") or ""))
     return out
 
 

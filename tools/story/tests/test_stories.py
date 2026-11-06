@@ -38,7 +38,7 @@ def test_link_unlink_and_describe(stories):
     assert stories.link("ai-ship", "reddit_post", "1nkq7xa")[0]["link"] == "/reddit/1nkq7xa"
     tg = stories.link("ai-ship", "telegram_post", TG_POST)[0]
     assert tg["title"].startswith("@kanalprimer: Горячая линия") and tg["url"] == "https://t.me/kanalprimer/55"
-    assert tg["link"] == "/telegram?channel=kanalprimer"
+    assert tg["link"] == "/telegram?channel=kanalprimer&ref=kanalprimer/55"
     with pytest.raises(LookupError):
         stories.link("ai-ship", "telegram_post", "kanalprimer/999")
     assert stories.link("ai-ship", "watch_item", "2")[0]["title"].startswith("[mfa-zh]")

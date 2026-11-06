@@ -314,3 +314,14 @@ def test_discover_without_origin_text_reports_error(tracer):
     with pytest.raises(LookupError):
         tracer.analyse("nope")
     assert tracer.providers_status()[0][0] == "gdelt"
+
+
+def test_a_browser_that_cannot_run_leaves_every_candidate_found(tracer, monkeypatch):
+    from ttw_core.browser import BrowserUnavailable
+
+    tracer.new_case("c", "t", [ORIGIN])
+    tracer.add_candidate("c", GIZMODO)
+    monkeypatch.setenv("TTW_BROWSER_DISABLED", "1")
+    with pytest.raises(BrowserUnavailable):
+        tracer.capture("c", browser=True)
+    assert [k["status"] for k in tracer.candidates("c")] == ["found"]

@@ -39,9 +39,21 @@ def test_telegram_posts_are_documents_with_their_links(search):
     assert [(h.kind, h.ref) for h in hits] == [("telegram_post", TG_POST)]
     hit = hits[0]
     assert hit.title == "@kanalprimer: Горячая линия между флотами: что известно о звонке"
-    assert hit.url == "https://t.me/kanalprimer/55" and hit.link == "/telegram?channel=kanalprimer"
+    assert hit.url == "https://t.me/kanalprimer/55" and hit.link == "/telegram?channel=kanalprimer&ref=kanalprimer/55"
     assert "**Горячая линия**" in hit.snippet
     assert [h.ref for h in search.query("primer.test/hotline")] == [TG_POST]
+
+
+def test_a_document_that_is_no_longer_produced_leaves_the_index(search):
+    search.index()
+    assert search.query("горячая линия")
+    # the post is edited down to nothing: no words, no links, no media
+    search.conn.execute("UPDATE telegram_posts SET text = '', links_json = NULL, media_json = NULL WHERE ref = ?", (TG_POST,))
+    search.conn.commit()
+    summary = search.index()
+    assert summary.removed == 1 and summary.added == 0
+    assert search.query("горячая линия") == [] and "telegram_post" not in search.counts()
+    assert search.index().removed == 0
 
 
 def test_query_chinese_english_and_short(search):

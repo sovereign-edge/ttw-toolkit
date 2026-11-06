@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 
+from ttw_core.browser import BrowserUnavailable
 from ttw_trace import __version__
 from ttw_trace.core import OriginRefused, Tracer
 from ttw_trace.relevance import DEFAULT_MIN_RELEVANCE
@@ -91,7 +92,7 @@ def capture(tracer: Tracer, slug: str, limit: int | None, browser: bool) -> None
     """Fetch and store every pickup not yet captured. Safe to interrupt and rerun."""
     try:
         s = tracer.capture(slug, limit=limit, browser=browser)
-    except LookupError as exc:
+    except (LookupError, BrowserUnavailable) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(
         f"captured {s.captured}, refused {s.refused}, errors {s.errors}, "

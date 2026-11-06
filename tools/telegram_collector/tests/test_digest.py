@@ -57,7 +57,7 @@ def test_digest_after_a_later_pull_lists_edits_missing_and_movers(data_dir, rout
     body, _, counts = col.digest_markdown("s", since_seconds=86400)
     assert counts["edited posts"] == 1 and counts["posts no longer shown"] == 1 and counts["movers"] >= 1
     assert f"| @{CH} | Example News Desk | 12900 | +500 since 2026-11-04T12:00:00Z | 7 |" in body
-    assert f"- **@{CH}** {CH}/1014 edited by 2026-11-04T14:00:00Z: was: Reports say the AI hotline between the two navies was tested" in body
+    assert f"- **@{CH}** {CH}/1014 edited (text) by 2026-11-04T14:00:00Z: was: Reports say the AI hotline between the two navies was tested" in body
     assert "now: Reports say the AI hotline between the two navies was never used" in body
     assert f"- **@{CH}** {CH}/1013 posted 2026-11-03T20:00:00Z, not shown since 2026-11-04T14:00:00Z: This post will be deleted later." in body
     assert "+1900 since 2026-11-04T12:00:00Z (was 7200, now 9100)" in body

@@ -63,6 +63,7 @@
 {% endif %}
 
 <h3>Stored posts</h3>
+{% if ref %}<p class="muted">Showing the one post <span class="mono">{{ ref }}</span>, whatever its age. <a href="/telegram?channel={{ ref.split('/')[0] }}">Show the channel's recent posts</a></p>{% endif %}
 <form method="get" action="/telegram" class="row">
   <div><label>Set</label><select name="set_name"><option value="">all</option>{% for s in sets %}<option value="{{ s }}" {{ 'selected' if s == set_name else '' }}>{{ s }}</option>{% endfor %}</select></div>
   <div><label>Channel</label><input type="text" name="channel" value="{{ channel }}" style="min-width:120px"></div>
@@ -89,9 +90,9 @@
 {% if edits %}
 <h3>Edited posts (in this window)</h3>
 <table>
-<tr><th>Seen (UTC)</th><th>Post</th><th>Was</th><th>Now</th></tr>
+<tr><th>Seen (UTC)</th><th>Post</th><th>Changed</th><th>Was</th><th>Now</th></tr>
 {% for e in edits %}
-<tr><td class="mono">{{ e.seen_at }}</td><td><a href="https://t.me/{{ e.ref }}" target="_blank" rel="noopener">{{ e.ref }}</a></td><td class="wrap">{{ e.old_text }}</td><td class="wrap">{{ e.new_text }}</td></tr>
+<tr><td class="mono">{{ e.seen_at }}</td><td><a href="https://t.me/{{ e.ref }}" target="_blank" rel="noreferrer noopener">{{ e.ref }}</a></td><td>{{ e.sides[0] }}</td><td class="wrap">{{ e.sides[1] }}</td><td class="wrap">{{ e.sides[2] }}</td></tr>
 {% endfor %}
 </table>
 {% endif %}

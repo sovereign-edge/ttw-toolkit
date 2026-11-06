@@ -229,3 +229,85 @@ def test_brief_page_and_write(client, tmp_path):
     assert "_brief-" in client.get("/brief").text and "No brief written yet." not in client.get("/brief").text
     r = client.post("/brief/write", data={"since": "soon"}, follow_redirects=False)
     assert "err=" in r.headers["location"]
+
+
+def test_the_app_command_reads_the_repo_env_before_serving(monkeypatch):
+    from click.testing import CliRunner
+    from ttw_app import cli
+
+    seen = []
+    monkeypatch.setattr(cli.envfile, "load_repo_env", lambda: seen.append("env") or [])
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *a, **k: seen.append("serve"))
+    assert CliRunner().invoke(cli.main, ["--no-browser"]).exit_code == 0
+    assert seen == ["env", "serve"]
+
+
+def test_a_link_to_one_telegram_post_shows_it_whatever_its_age(client, tmp_path):
+    import sqlite3
+
+    client.get("/telegram")
+    db = sqlite3.connect(tmp_path / "data" / "ttw.db")
+    db.execute(
+        "INSERT INTO telegram_posts(ref, channel, post_id, posted_at, text, first_seen_at, last_seen_at) "
+        "VALUES ('examplenewsdesk/8', 'examplenewsdesk', 8, '2025-01-01T00:00:00Z', 'An old post found by search', ?, ?)",
+        ("2025-01-01T00:00:00Z", "2025-01-01T00:00:00Z"),
+    )
+    db.commit()
+    db.close()
+    assert "An old post found by search" not in client.get("/telegram?channel=examplenewsdesk").text
+    page = client.get("/telegram?channel=examplenewsdesk&ref=examplenewsdesk/8").text
+    assert "An old post found by search" in page and "Showing the one post" in page
+    assert "not a Telegram post reference" in client.get("/telegram?ref=nonsense").text
+    # the edits table says what changed when the words did not
+    db = sqlite3.connect(tmp_path / "data" / "ttw.db")
+    db.execute(
+        "INSERT INTO telegram_post_edits(ref, seen_at, old_text, new_text, what, old_links_json, new_links_json) "
+        "VALUES ('examplenewsdesk/8', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'same', 'same', 'links', ?, ?)",
+        ('[{"url": "https://a.example/1"}]', '[{"url": "https://b.example/2"}]'),
+    )
+    db.commit()
+    db.close()
+    page = client.get("/telegram").text
+    assert "links: https://a.example/1" in page and "links: https://b.example/2" in page
+
+
+def test_a_failed_job_leaves_none_of_its_half_done_writes(client):
+    from ttw_core import store
+    from ttw_core.paths import data_dir
+
+    runner = client.app.state.runner
+
+    def half_done(ctx):
+        ctx.conn.execute(
+            "INSERT INTO tracked_urls(url, label, created_at) VALUES ('https://half.example/', 'half', '2026-11-05T00:00:00Z')"
+        )
+        raise RuntimeError("stopped in the middle")
+
+    client.get("/archiver")
+    job_id = runner.submit("archiver", "half", half_done, {})
+    runner._queue.join()
+    conn = store.connect(data_dir() / "ttw.db")
+    assert conn.execute("SELECT status FROM app_jobs WHERE id = ?", (job_id,)).fetchone()[0] == "failed"
+    assert conn.execute("SELECT COUNT(*) FROM tracked_urls WHERE label = 'half'").fetchone()[0] == 0
+
+
+def test_a_report_never_makes_the_browser_fetch_an_image(client, tmp_path):
+    report = tmp_path / "data" / "reports" / "archiver" / "2026-11-05_quoted.md"
+    report.write_text(
+        "# Quoted\n\nA post said ![.](https://collector.example/p.png) and <img src=x> and [a link](https://ok.example/).\n",
+        encoding="utf-8",
+    )
+    page = client.get("/reports/archiver/2026-11-05_quoted.md").text
+    assert "<img" not in page and "collector.example/p.png" in page  # shown as text, not loaded
+    assert '<a href="https://ok.example/">a link</a>' in page
+
+
+def test_the_dashboard_opens_even_when_the_brief_cannot(client, monkeypatch):
+    from ttw_brief.core import Brief
+
+    def broken(self, since="24h"):
+        raise RuntimeError("brief is broken")
+
+    monkeypatch.setattr(Brief, "collect", broken)
+    r = client.get("/")
+    assert r.status_code == 200 and "captures, all tools" in r.text and "signals, last 24h" not in r.text

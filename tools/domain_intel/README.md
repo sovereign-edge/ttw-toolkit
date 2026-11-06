@@ -18,9 +18,12 @@ uv run ttw-domain --help
 No credentials. Two optional environment variables shape the opsec check:
 
 ```
-TTW_OPSEC_EXPECT=Proton,M247   # substrings expected in the exit network (name, org, handle, country)
-TTW_OPSEC_FORBID=Comcast       # substrings that must not appear (the home ISP)
+TTW_OPSEC_EXPECT=Proton,M247   # at least one must match the exit network
+TTW_OPSEC_FORBID=Comcast       # none may match (the home ISP)
 ```
+
+They can live in the repo's `.env`: `ttw-domain`, the scheduled runner, the web app and
+the connector all read it (keys already set in the environment win).
 
 ## Usage
 
@@ -41,9 +44,17 @@ ttw-domain opsec checklist
 ```
 
 `add` takes bare names or URLs and keeps the registrable domain (`www.bbc.co.uk` and
-`https://edition.cnn.com/2026/...` become `bbc.co.uk` and `cnn.com`), using a built-in
-list of common two-level public suffixes; a host that is not on it keeps its last two
-labels, which is wrong for a handful of country codes and visible in `list`, so look.
+`https://edition.cnn.com/2026/...` become `bbc.co.uk` and `cnn.com`). Every other
+command accepts the same spellings and resolves them the same way, so `run
+https://www.bbc.co.uk/news` runs `bbc.co.uk`. The reduction approximates the public
+suffix list with three rules: a built-in list of two-level suffixes; `<co, com, net,
+org, gov, edu, ac, mil, gob, govt>.<two-letter country code>` is always a suffix, so two
+outlets under `co.ug` stay two domains; and each subdomain of a hosting platform
+(`one.substack.com`, `name.blogspot.com`, `x.github.io`) is its own publisher. It is
+still an approximation and the result is visible in `list`, so look.
+
+A label groups domains into a case, and a domain can carry several: an outlet that
+appears in two cases is in both, and `--label` on any command selects by membership.
 
 ### What a run reads
 
@@ -89,6 +100,15 @@ readings, with the evidence for both ends of every change. A domain whose addres
 from one hosting company to another, whose registrar changes, or whose nameservers switch
 to a new provider shows up in `changes` and in the digest of a story.
 
+Two things are kept out of that history because they are not changes. A resolver that
+fails (SERVFAIL or REFUSED inside an HTTP 200) is recorded as a failed lookup, not as an
+answer with no records, so it never reads as every address vanishing and returning. And
+when a domain's addresses change but the networks hosting them are the same as before
+(a CDN handing out other addresses from its pool), the change is stored with the field
+`records (rotation within the same network)`: on record, shown in the profile, but not
+counted as a change in the watchlist or signalled by the brief. A move to another
+network is a change as before.
+
 ### Shared infrastructure
 
 `shared` takes the latest successful lookups of two or more domains (a label, or a list)
@@ -112,15 +132,31 @@ address up in RDAP, lists the local resolvers (`scutil --dns` on macOS, `resolv.
 elsewhere) and prints pass, warn or fail lines:
 
 - egress address: both services agree (warn when they differ: split tunnelling, a
-  changing exit, or a proxy on one route; fail when neither answers);
-- exit network expected: at least one `TTW_OPSEC_EXPECT` substring matches the exit
-  network's name, organisation, handle or country (fail otherwise: is the VPN on?);
-  a warning when no expectation is set, never a pass;
-- home network absent: no `TTW_OPSEC_FORBID` substring matches;
-- local resolvers: a warning when a LAN address on a non-tunnel interface can answer
-  queries, which is how DNS leaks outside a VPN;
+  changing exit, or a proxy on one route; no warning for one IPv4 and one IPv6 address,
+  which is a dual-stack exit; fail when neither answers). Every distinct address seen is
+  looked up and graded below, so a leak on either route is caught;
+- exit network expected: every address's network matches at least one
+  `TTW_OPSEC_EXPECT` token (fail otherwise: is the VPN on?); a warning when no
+  expectation is set, never a pass;
+- home network absent: no address's network matches a `TTW_OPSEC_FORBID` token;
+- local resolvers: a warning when the default resolver (the one ordinary lookups go to)
+  is not on a tunnel interface, whatever its address, which is how DNS leaks outside a
+  VPN. On macOS only the default resolvers are graded: the supplemental, per-domain and
+  scoped entries `scutil --dns` also prints say nothing about where queries leave. On
+  Linux the interface is not known from `resolv.conf`, so this line always warns;
 - clock and locale: the local time zone, the exit country and the user agent sites see,
   for the operator to judge.
+
+How a token matches depends on what it looks like. Two letters are a country code and
+must equal the network's country or the exit country: `CH` never matches inside
+"Charter". `AS9009` is compared with the network's origin AS numbers; when the registry
+gives none, a forbidden AS token is a warning ("cannot be compared"), not a pass, so name
+the network as well. Anything else is looked for in the network's name, organisation
+and handle: as a whole word for an expected token, anywhere for a forbidden one, because
+a missed match on the forbidden side is the unsafe direction.
+
+The check fails closed. If the exit network cannot be looked up while an expectation is
+set, both lines fail: an exit that cannot be verified is not a verified exit.
 
 The command exits 2 on fail so it can gate a cron job. Each check is stored in
 `domain_opsec_runs` with its captures, so the state of the exit at the time of a

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -18,8 +19,34 @@ TEXT_MAX = 280
 
 
 def short(text: str | None, limit: int = TEXT_MAX) -> str:
+    """One line of a post's text for the digest, with Markdown markup escaped: what a
+    channel wrote must show as written, not become an image or a relabelled link."""
     one = " ".join((text or "").split())
-    return one if len(one) <= limit else one[: limit - 3].rstrip() + "..."
+    return report.plain(one if len(one) <= limit else one[: limit - 3].rstrip() + "...")
+
+
+def edit_sides(e: sqlite3.Row | dict, limit: int = 160) -> tuple[str, str, str]:
+    """(what changed, was, now) for one edit row. When the words are the same the
+    sides show what did change: the linked addresses, or what the post carries."""
+    keys = e.keys()
+    what = (e["what"] if "what" in keys else None) or "text"
+    kinds = [w.strip() for w in what.split(",")]
+    was: list[str] = []
+    now: list[str] = []
+    if "text" in kinds:
+        was.append(short(e["old_text"], limit) or "(no text)")
+        now.append(short(e["new_text"], limit) or "(no text)")
+    if "links" in kinds:
+        old = preview.link_signature(json.loads(e["old_links_json"] or "[]"))
+        new = preview.link_signature(json.loads(e["new_links_json"] or "[]"))
+        was.append("links: " + (", ".join(old) or "(none)"))
+        now.append("links: " + (", ".join(new) or "(none)"))
+    if "media" in kinds:
+        old = preview.media_signature(json.loads(e["old_media_json"] or "{}"))
+        new = preview.media_signature(json.loads(e["new_media_json"] or "{}"))
+        was.append("carries: " + (", ".join(old) or "(nothing)"))
+        now.append("carries: " + (", ".join(new) or "(nothing)"))
+    return what, "; ".join(was), "; ".join(now)
 
 
 def post_line(row: sqlite3.Row | dict, extra: str = "") -> str:
@@ -134,10 +161,10 @@ def render_set(
     if not edits:
         lines.append("- (none seen in the window)")
     for e in edits:
+        what, was, now = edit_sides(e)
         lines.append(
-            f"- **@{e['channel']}** {e['ref']} edited by {e['seen_at']}: "
-            f"was: {short(e['old_text'], 160)}  \n  now: {short(e['new_text'], 160)}. "
-            f"[link]({preview.post_url(e['ref'])})"
+            f"- **@{e['channel']}** {e['ref']} edited ({what}) by {e['seen_at']}: "
+            f"was: {was}  \n  now: {now}. [link]({preview.post_url(e['ref'])})"
         )
     lines.append("")
 

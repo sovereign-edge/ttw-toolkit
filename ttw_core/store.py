@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import sqlite3
@@ -12,7 +13,13 @@ from pathlib import Path
 from ttw_core import paths
 from ttw_core.timeutil import now_iso, parse_dt
 
+try:
+    import fcntl
+except ImportError:  # not on Windows; migrations then run unlocked, as before
+    fcntl = None
+
 CORE_MIGRATIONS = Path(__file__).parent / "migrations"
+BUSY_TIMEOUT = 30.0
 
 _EXT_BY_TYPE = {
     "text/html": "html",
@@ -35,7 +42,9 @@ def connect(db: Path | str | None = None) -> sqlite3.Connection:
     path = Path(db) if db else paths.db_path()
     if str(path) != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    # The scheduled run, the web app and the connector are separate processes on one
+    # file. A writer that finds it busy waits this long before giving up.
+    conn = sqlite3.connect(str(path), timeout=BUSY_TIMEOUT)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL") if str(path) != ":memory:" else None
@@ -48,10 +57,33 @@ def migrate(conn: sqlite3.Connection, extra_dirs: Iterable[Path] = ()) -> list[s
     Each file is applied at most once, tracked in schema_migrations by
     '<dirname>/<filename>'. Returns the names applied in this call.
     """
+    with _migration_lock(conn):
+        return _migrate(conn, extra_dirs)
+
+
+@contextlib.contextmanager
+def _migration_lock(conn: sqlite3.Connection):
+    """One process migrates at a time. Two that start together (the scheduled run and
+    the app after an upgrade) would both see a migration as not yet applied, and the
+    second would fail on a column that already exists."""
+    file = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not file or fcntl is None:
+        yield  # an in-memory database has one user
+        return
+    with open(file + ".migrate.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _migrate(conn: sqlite3.Connection, extra_dirs: Iterable[Path]) -> list[str]:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS schema_migrations "
         "(name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
     )
+    conn.commit()
     done = {r[0] for r in conn.execute("SELECT name FROM schema_migrations")}
     applied: list[str] = []
     for directory in (CORE_MIGRATIONS, *extra_dirs):

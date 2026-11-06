@@ -17,9 +17,32 @@ def test_registrable_and_normalise():
     assert S.normalise_domain("sub.desk.example") == "desk.example"
     assert S.normalise_domain("bbc.com.") == "bbc.com"
     assert S.normalise_domain("münchen.example") == "xn--mnchen-3ya.example"
-    for bad in ("", "192.0.2.1", "no spaces", "nodots", "-bad.example", "https:///"):
+    for bad in ("", "192.0.2.1", "2001:db8::1", "[2001:db8::1]", "no spaces", "nodots", "-bad.example", "https:///"):
         with pytest.raises(ValueError):
             S.normalise_domain(bad)
+    # a port is not part of the name, with or without a scheme
+    assert S.normalise_domain("desk.example:8080") == "desk.example"
+    assert S.normalise_domain("http://www.desk.example:8080/x") == "desk.example"
+    # the sharp s is its own registration, not "ss"
+    assert S.normalise_domain("stra\u00dfe.example") == "xn--strae-oqa.example"
+
+
+def test_outlets_under_a_country_suffix_or_a_platform_stay_apart():
+    # <generic word>.<country code> is a suffix even when it is not in the built-in list
+    assert S.registrable_domain("www.monitor.co.ug") == "monitor.co.ug"
+    assert S.registrable_domain("www.newvision.co.ug") == "newvision.co.ug"
+    assert S.registrable_domain("news.example.com.kw") == "example.com.kw"
+    assert S.registrable_domain("a.portal.edu.my") == "portal.edu.my"
+    # each subdomain of a hosting platform is a different publisher
+    assert S.normalise_domain("https://one.substack.com/p/x") == "one.substack.com"
+    assert S.normalise_domain("https://two.substack.com/p/y") == "two.substack.com"
+    assert S.normalise_domain("https://www.substack.com/about") == "substack.com"
+    assert S.registrable_domain("deep.name.blogspot.co.uk") == "name.blogspot.co.uk"
+    assert S.registrable_domain("x.github.io") == "x.github.io"
+    # a host that is itself a suffix is a site, and reducing twice changes nothing
+    assert S.registrable_domain("gov.uk") == "gov.uk" and S.registrable_domain("www.gov.uk") == "www.gov.uk"
+    for name in ("monitor.co.ug", "one.substack.com", "bbc.co.uk", "www.gov.uk", "cnn.com"):
+        assert S.registrable_domain(S.registrable_domain(name)) == name
     assert S.is_private_address("192.168.8.1") and S.is_private_address("fd7a::1")
     assert not S.is_private_address("151.101.0.81") and not S.is_private_address("x")
 
@@ -72,7 +95,10 @@ def test_parse_doh_and_ct():
     s = S.parse_doh(doh(DESK, "TXT", ['"v=spf1" "-all"']), "TXT")
     assert s["records"] == ["v=spf1-all"]
     assert S.parse_doh(doh(DESK, "A", [], status=3), "A")["rcode"] == "NXDOMAIN"
-    assert S.parse_doh({"Status": 2}, "A")["rcode"] == "SERVFAIL"
+    # the resolver failing is not an answer
+    for status, name in ((2, "SERVFAIL"), (5, "REFUSED")):
+        with pytest.raises(S.LookupFailed, match=name):
+            S.parse_doh({"Status": status}, "A")
     # a CNAME answer in an A query is not an A record
     assert S.parse_doh({"Status": 0, "Answer": [{"name": "x", "type": 5, "data": "y."}]}, "A")["records"] == []
     data = [
@@ -96,12 +122,29 @@ def test_trace_resolvers_and_diff():
         "  if_index : 11 (en0)\n\nresolver #3\n  nameserver[0] : 100.100.100.100\n  if_index : 21 (utun5)\n"
     )
     assert S.parse_resolvers(scutil, "darwin") == [
-        {"nameserver": "100.100.100.100", "interface": "utun5"},
-        {"nameserver": "fd7a::53", "interface": "utun5"},
-        {"nameserver": "192.168.8.1", "interface": "en0"},
+        {"nameserver": "100.100.100.100", "interface": "utun5", "default": True},
+        {"nameserver": "fd7a::53", "interface": "utun5", "default": True},
+        {"nameserver": "192.168.8.1", "interface": "en0", "default": True},
     ]
     assert S.parse_resolvers("# resolv\nnameserver 10.2.0.1\nnameserver 10.2.0.1\nsearch lan\n", "linux") == [
-        {"nameserver": "10.2.0.1", "interface": None}
+        {"nameserver": "10.2.0.1", "interface": None, "default": True}
+    ]
+    # what macOS prints with a tailnet and Wi-Fi: only the Wi-Fi resolver answers ordinary
+    # lookups. The tailnet one is supplemental, one serves a single domain, and the
+    # scoped section repeats the physical interface whatever the VPN does.
+    real = (
+        "DNS configuration\n\nresolver #1\n  search domain[0] : tail.example\n  nameserver[0] : 100.100.100.100\n"
+        "  if_index : 22 (utun4)\n  flags    : Supplemental, Request A records\n\n"
+        "resolver #2\n  nameserver[0] : 192.168.8.1\n  if_index : 11 (en0)\n  flags    : Request A records\n\n"
+        "resolver #3\n  domain   : tail.example.\n  nameserver[0] : 100.100.100.100\n  if_index : 22 (utun4)\n\n"
+        "resolver #4\n  domain   : local\n  options  : mdns\n\n"
+        "DNS configuration (for scoped queries)\n\nresolver #1\n  nameserver[0] : 192.168.8.1\n  if_index : 11 (en0)\n\n"
+        "resolver #2\n  nameserver[0] : 10.2.0.1\n  if_index : 30 (utun9)\n"
+    )
+    assert [(r["nameserver"], r["interface"], r["default"]) for r in S.parse_resolvers(real, "darwin")] == [
+        ("100.100.100.100", "utun4", False),
+        ("192.168.8.1", "en0", True),
+        ("10.2.0.1", "utun9", False),
     ]
     assert S.is_tunnel_interface("utun4") and S.is_tunnel_interface("wg0") and not S.is_tunnel_interface("en0")
     old = S.parse_rdap_domain(rdap_domain(DESK))

@@ -386,3 +386,16 @@ def test_report_and_timeline_show_exclusions(tracer, case):
     assert got[PICKUP_E]["relevant"] == "no" and got[PICKUP_D]["dup_group"] == "1"
     text = md.read_text(encoding="utf-8")
     assert "- not relevant: 1" in text and "- duplicates: 2" in text
+
+
+def test_a_browser_that_cannot_run_leaves_every_pickup_pending(tracer, case, monkeypatch):
+    from ttw_core.browser import BrowserUnavailable
+
+    tracer.search("ai-ship", TERMS, LANGS)
+    monkeypatch.setenv("TTW_BROWSER_DISABLED", "1")
+    with pytest.raises(BrowserUnavailable, match="TTW_BROWSER_DISABLED"):
+        tracer.capture("ai-ship", browser=True)
+    # nothing was recorded as a failed capture, so a later run still has all of them to do
+    assert all(p["capture_id"] is None for p in tracer.pickups("ai-ship"))
+    monkeypatch.delenv("TTW_BROWSER_DISABLED")
+    assert tracer.capture("ai-ship", limit=2).captured == 2

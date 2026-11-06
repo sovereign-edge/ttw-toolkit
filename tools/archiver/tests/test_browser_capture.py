@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from ttw_archiver import core as archiver_core
 from ttw_archiver.core import Archiver
@@ -168,3 +170,41 @@ def test_thin_text_hint_needs_an_available_browser(barch, routes, monkeypatch):
     )
     o = barch.capture(barch.track(STORY))
     assert o.kind == "fetch" and o.instruction is None
+
+
+def test_only_web_addresses_can_be_tracked(barch, engine):
+    for url in ("file:///etc/hosts", "chrome://version", "not a url", "https:///nohost"):
+        with pytest.raises(ValueError, match="only http and https"):
+            barch.track(url, browser=True)
+    assert engine.calls == [] and barch.list_tracked() == []
+
+
+def test_a_screenshot_that_failed_leaves_the_capture_a_capture(data_dir, routes):
+    class NoShot(FakeEngine):
+        def __call__(self, url, opts):
+            raw = super().__call__(url, opts)
+            raw.screenshot, raw.warning = None, "screenshot failed: page too tall"
+            return raw
+
+    conn = store.connect(data_dir / "ttw.db")
+    fetcher = make_fetcher(routes, now=lambda: NOW)
+    arch = Archiver(conn=conn, fetcher=fetcher, data_dir=data_dir, now=NOW,
+                    browser=BrowserFetcher(engine=NoShot(), fetcher=fetcher, now=lambda: NOW))
+    o = arch.capture(arch.track(STORY), browser=True)
+    assert o.kind == "browser" and o.fetched and o.screenshot_capture_id is None
+    assert o.note == "browser: chrome 157.0 (fake); screenshot failed: page too tall"
+
+
+def test_wayback_snapshot_is_linked_to_the_page_not_its_screenshot(barch):
+    tracked = barch.track(STORY)
+    o = barch.capture(tracked, browser=True)
+    assert o.screenshot_capture_id is not None and o.screenshot_capture_id > o.capture_id
+    latest = barch.conn.execute(
+        "SELECT capture_id FROM archiver_captures WHERE tracked_id = ? AND kind != 'screenshot' "
+        "ORDER BY capture_id DESC LIMIT 1", (tracked["id"],)
+    ).fetchone()
+    assert latest["capture_id"] == o.capture_id
+    # the stored headers say what the stored body is
+    headers = dict(json.loads(barch.conn.execute("SELECT headers_json FROM captures WHERE id = ?", (o.capture_id,)).fetchone()[0]))
+    assert headers["content-type"] == ["text/html; charset=utf-8"] and "x-ttw-rendered-dom" in headers
+    assert headers["x-ttw-original-content-type"] == ["text/html; charset=utf-8"]

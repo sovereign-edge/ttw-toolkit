@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ttw_core import USER_AGENT, paths, store
+from ttw_core.browser import BrowserUnavailable
 from ttw_core.browser import availability as browser_availability
 from ttw_core.timeutil import format_interval, parse_interval
 
@@ -722,7 +723,9 @@ def runner_launchd(every: str = "30m") -> str:
         text = launchd.plist(seconds, root, paths.data_dir())
     except ValueError as exc:
         return str(exc)
-    return "```xml\n" + text.rstrip() + "\n```\n\n" + launchd.instructions(None, seconds, root)
+    return "```xml\n" + text.rstrip() + "\n```\n\n" + launchd.instructions(
+        None, seconds, root, data_dir=paths.data_dir()
+    )
 
 
 # official watch ---------------------------------------------------------------------
@@ -999,7 +1002,10 @@ def trace_add_pickup(
 
 
 def trace_capture(slug: str, browser: bool = False) -> str:
-    s = _tracer().capture(slug, browser=browser)
+    try:
+        s = _tracer().capture(slug, browser=browser)
+    except BrowserUnavailable as exc:
+        return f"Nothing captured: {exc}."
     lines = [f"{s.captured} captured, {s.refused} refused, {s.errors} errors, {s.skipped} skipped."]
     lines += s.instructions
     return "\n".join(lines)
@@ -1295,6 +1301,8 @@ def cite_capture(slug: str, limit: int | None = None, browser: bool = False) -> 
         s = _cite().capture(slug, limit=limit, browser=browser)
     except LookupError as exc:
         return str(exc)
+    except BrowserUnavailable as exc:
+        return f"Nothing captured: {exc}."
     lines = [f"{s.captured} captured, {s.refused} refused, {s.errors} errors, {s.skipped} skipped."]
     lines += s.instructions
     return "\n".join(lines)

@@ -9,6 +9,7 @@ rate to every host.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
@@ -21,13 +22,29 @@ from pathlib import Path
 
 from ttw_core import paths, store
 from ttw_core.fetch import Fetcher
-from ttw_core.timeutil import format_interval, is_due, iso_z, parse_dt, utcnow
+from ttw_core.timeutil import (
+    format_interval,
+    is_due,
+    iso_z,
+    parse_dt,
+    parse_interval,
+    utcnow,
+)
 from ttw_runner.steps import REGISTRY, Skip, Step, StepContext
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 GATE_STEP = "opsec-gate"
 GATE_POLICIES = ("fail", "warn", "off")
 OK, FAILED, SKIPPED = "ok", "failed", "skipped"
+HELD_BACK = "held back by the opsec gate"
+MAX_EVERY = 366 * 86400
+
+
+def slack(every_seconds: int) -> int:
+    """How much earlier than the full interval a step already counts as due. A scheduler
+    fires a little late or early each time; without slack a step due "every hour" on a
+    30 minute tick misses its tick by seconds and runs every 90 minutes."""
+    return min(300, every_seconds // 20)
 
 
 class RunnerBusy(RuntimeError):
@@ -55,6 +72,17 @@ class RunResult:
 
     def count(self, status: str) -> int:
         return sum(1 for s in self.steps if s.status == status and s.step != GATE_STEP)
+
+    @property
+    def held_back(self) -> int:
+        """Network steps the opsec gate kept from running."""
+        return sum(
+            1 for s in self.steps if s.status == SKIPPED and (s.result or "").startswith(HELD_BACK)
+        )
+
+    @property
+    def needs_attention(self) -> bool:
+        return any(s.status == FAILED for s in self.steps) or self.held_back > 0
 
     @property
     def nothing_due(self) -> bool:
@@ -129,8 +157,10 @@ class Runner:
         out = []
         for step in self.registry:
             row = self._row(step.name)
-            due = bool(row["enabled"]) and is_due(row["last_started_at"], row["every_seconds"], now)
-            last = parse_dt(row["last_started_at"])
+            every = row["every_seconds"]
+            anchor = row["anchor_at"] or row["last_started_at"]
+            due = bool(row["enabled"]) and is_due(anchor, max(1, every - slack(every)), now)
+            last = parse_dt(anchor)
             out.append(
                 {
                     **dict(row),
@@ -158,6 +188,11 @@ class Runner:
         if every_seconds is not None:
             if every_seconds < 60:
                 raise ValueError("the interval must be at least 60 seconds")
+            if every_seconds > MAX_EVERY:
+                raise ValueError("the interval must be at most 366 days")
+        if args is not None:
+            args = self._checked_args(name, args)
+        if every_seconds is not None:
             self.conn.execute(
                 "UPDATE runner_steps SET every_seconds = ? WHERE name = ?", (every_seconds, name)
             )
@@ -174,6 +209,34 @@ class Runner:
             )
         self.conn.commit()
         return next(s for s in self.steps() if s["name"] == name)
+
+    def _checked_args(self, name: str, args: dict) -> dict:
+        """Reject an argument the step does not take or a value it could not use: stored
+        as given it would make the step fail on every interval from then on."""
+        known = self._by_name[name].args
+        out = {}
+        for key, value in args.items():
+            if key not in known:
+                takes = ", ".join(known) or "no arguments"
+                raise ValueError(f"step {name} does not take {key!r} (it takes {takes})")
+            text = "" if value is None else str(value).strip()
+            if text == "":
+                out[key] = ""
+            elif key == "since":
+                if not (text.lower() == "last" and str(known[key]).lower() == "last"):
+                    parse_interval(text)
+                out[key] = text.lower()
+            elif key == "days":
+                if not text.isdigit() or not 1 <= int(text) <= 365:
+                    raise ValueError("days must be a whole number from 1 to 365")
+                out[key] = int(text)
+            elif key == "ct":
+                if text.lower() not in ("0", "1", "true", "false", "yes", "no"):
+                    raise ValueError("ct must be 1 or 0")
+                out[key] = text.lower()
+            else:
+                out[key] = text
+        return out
 
     def gate(self) -> str:
         row = self.conn.execute(
@@ -209,12 +272,17 @@ class Runner:
 
     def _lock(self):
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        handle = open(self.data_dir / "runner.lock", "w")  # noqa: SIM115 - held for the run
+        handle = open(self.data_dir / "runner.lock", "a+")  # noqa: SIM115 - held for the run
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             handle.close()
-            raise RunnerBusy("another run is in progress for this data directory") from exc
+            if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                raise RunnerBusy("another run is in progress for this data directory") from exc
+            raise  # a filesystem that cannot lock is a fault to see, not a busy runner
+        # only the holder writes: a contender must not wipe the holder's line
+        handle.seek(0)
+        handle.truncate()
         handle.write(f"{os.getpid()} {iso_z(self.now())}\n")
         handle.flush()
         return handle
@@ -235,22 +303,27 @@ class Runner:
         next run tries again. A step that fails or is skipped for its own reasons is
         marked as run and waits for its next interval.
         """
-        if names:
-            for name in names:
-                self._row(name)
-            selected = [s for s in self.registry if s.name in names]
-        elif force:
-            selected = [s for s in self.registry if self._row(s.name)["enabled"]]
-        else:
-            due = set(self.due())
-            selected = [s for s in self.registry if s.name in due]
+        for name in names or []:
+            self._row(name)
         started = iso_z(self.now())
         result = RunResult(run_id=None, trigger=trigger, started_at=started)
-        if not selected:
+        if not names and not force and not self.due():
             result.finished_at = started
-            return result
+            return result  # nothing to do needs no lock
+        # What to run is decided under the lock: before it, another run may still be
+        # finishing the very steps that look due.
         lock = self._lock()
         try:
+            if names:
+                selected = [s for s in self.registry if s.name in names]
+            elif force:
+                selected = [s for s in self.registry if self._row(s.name)["enabled"]]
+            else:
+                due = set(self.due())
+                selected = [s for s in self.registry if s.name in due]
+            if not selected:
+                result.finished_at = started
+                return result
             cur = self.conn.execute(
                 "INSERT INTO runner_runs(trigger, started_at) VALUES (?, ?)", (trigger, started)
             )
@@ -264,7 +337,7 @@ class Runner:
                 self._record(result.run_id, gate_result)
                 result.opsec = gate_result.result.split(":", 1)[0] if gate_result.result else "fail"
                 if result.opsec == "fail" or (policy == "warn" and result.opsec == "warn"):
-                    blocked_reason = f"held back by the opsec gate ({result.opsec})"
+                    blocked_reason = f"{HELD_BACK} ({result.opsec})"
             for step in selected:
                 if step.network and blocked_reason:
                     now = iso_z(self.now())
@@ -277,8 +350,15 @@ class Runner:
                 self._record(result.run_id, sr)
                 self.conn.execute(
                     "UPDATE runner_steps SET last_started_at = ?, last_finished_at = ?, "
-                    "last_status = ?, last_result = ? WHERE name = ?",
-                    (sr.started_at, sr.finished_at, sr.status, sr.result or sr.error, step.name),
+                    "last_status = ?, last_result = ?, anchor_at = ? WHERE name = ?",
+                    (
+                        sr.started_at,
+                        sr.finished_at,
+                        sr.status,
+                        sr.result or sr.error,
+                        started,
+                        step.name,
+                    ),
                 )
                 self.conn.commit()
             result.finished_at = iso_z(self.now())

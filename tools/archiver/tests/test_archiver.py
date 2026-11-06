@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import httpx
+import pytest
 
 from ttw_core.testing import html_response
 
@@ -284,3 +285,14 @@ def test_wayback_anonymous_attempt_detail_names_method(arch, monkeypatch):
     tracked, _, _ = arch.add(STORY)
     arch.wayback_save(tracked)
     assert arch.attempts_for(tracked["id"])[0]["detail"] == "anonymous: saved"
+
+
+def test_an_imported_time_is_stored_in_the_one_format_everything_compares(arch, tmp_path):
+    saved = tmp_path / "saved.html"
+    for n, given in enumerate(("2026-11-05 09:00", "2026-11-05T01:00:00-08:00", "2026-11-05T09:00:00Z")):
+        saved.write_text(f"<html><body><article><p>Copy number {n} of the page.</p></article></body></html>")
+        o = arch.import_file(saved, STORY, captured_at=given)
+        stored = arch.conn.execute("SELECT captured_at FROM captures WHERE id = ?", (o.capture_id,)).fetchone()[0]
+        assert stored == "2026-11-05T09:00:00Z", given
+    with pytest.raises(ValueError, match="not a date or time"):
+        arch.import_file(saved, STORY, captured_at="zzzz")

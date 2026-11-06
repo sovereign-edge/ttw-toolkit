@@ -36,7 +36,7 @@ def index(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
         policies=GATE_POLICIES,
         history=history,
         plist=launchd.plist(PLIST_EVERY, root, data_dir()),
-        instructions=launchd.instructions(None, PLIST_EVERY, root),
+        instructions=launchd.instructions(None, PLIST_EVERY, root, data_dir=data_dir()),
     )
 
 

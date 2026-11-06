@@ -9,6 +9,7 @@ import click
 import uvicorn
 
 from ttw_app import __version__
+from ttw_core import envfile
 
 
 @click.command()
@@ -19,6 +20,9 @@ from ttw_app import __version__
 @click.option("--reload", is_flag=True, help="Auto-reload on code changes (development).")
 def main(host: str, port: int, no_browser: bool, reload: bool) -> None:
     """Serve the TTW toolkit web app on localhost."""
+    # the same .env the scheduled runner reads, so the opsec expectations and research
+    # credentials mean the same thing in the app (keys already set are left alone)
+    envfile.load_repo_env()
     url = f"http://{host}:{port}/"
     if not no_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()

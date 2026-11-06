@@ -88,6 +88,25 @@ _TWO_LEVEL_SUFFIXES = {
     "com.pg", "gov.pg", "org.pg",
     "parliament.uk", "police.uk", "mod.uk", "judiciary.uk",
 }
+# Further two-level suffixes that the generic rule below does not cover.
+_TWO_LEVEL_SUFFIXES |= {
+    "idv.tw", "go.tz", "or.tz", "ne.tz", "go.ug", "or.ug", "ne.ug", "sc.ug", "or.mu",
+    "gv.ao", "og.ao", "go.cr", "or.cr", "sch.uk", "edu.uk",
+}
+# <one of these>.<two-letter country code> is a public suffix almost everywhere
+# (co.ug, com.kw, net.my, edu.my, mil.cn): outlets under it are separate registrations.
+_GENERIC_SECOND_LEVEL = {"co", "com", "net", "org", "gov", "edu", "ac", "mil", "gob", "govt"}
+# Hosting platforms where each subdomain is a different publisher. A name under one of
+# these keeps its own label (one.substack.com); www.<platform> is the platform itself.
+_PLATFORM_SUFFIXES = {
+    "substack.com", "blogspot.com", "wordpress.com", "medium.com", "tumblr.com",
+    "livejournal.com", "typepad.com", "weebly.com", "wixsite.com", "over-blog.com",
+    "github.io", "gitlab.io", "ghost.io", "webflow.io", "readthedocs.io", "neocities.org",
+    "netlify.app", "vercel.app", "web.app", "pages.dev", "workers.dev", "fly.dev",
+    "onrender.com", "herokuapp.com", "firebaseapp.com", "appspot.com", "azurewebsites.net",
+    "cloudfront.net", "s3.amazonaws.com", "mystrikingly.com", "jimdofree.com", "blogspot.co.uk",
+    "blogspot.de", "blogspot.fr", "blogspot.ru", "blogspot.hk", "blogspot.tw", "blogspot.jp",
+}
 _LABEL_RE = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 _HANDLE_RE = re.compile(r"^[A-Z0-9-]+-(RIPE|ARIN|APNIC|AFRINIC|LACNIC|MNT)$")
 
@@ -95,15 +114,43 @@ _HANDLE_RE = re.compile(r"^[A-Z0-9-]+-(RIPE|ARIN|APNIC|AFRINIC|LACNIC|MNT)$")
 # names -----------------------------------------------------------------------------------
 
 
+def _suffix_labels(labels: list[str]) -> int:
+    """How many trailing labels form the public suffix of a host."""
+    if len(labels) >= 2:
+        two = ".".join(labels[-2:])
+        if two in _TWO_LEVEL_SUFFIXES:
+            return 2
+        if len(labels[-1]) == 2 and labels[-2] in _GENERIC_SECOND_LEVEL:
+            return 2
+    return 1
+
+
 def registrable_domain(host: str) -> str:
-    """'www.bbc.co.uk' -> 'bbc.co.uk', 'edition.cnn.com' -> 'cnn.com'. Uses a built-in
-    list of common two-level public suffixes; anything else takes the last two labels."""
+    """'www.bbc.co.uk' -> 'bbc.co.uk', 'edition.cnn.com' -> 'cnn.com',
+    'www.monitor.co.ug' -> 'monitor.co.ug', 'one.substack.com' stays as it is.
+
+    An approximation of the public suffix list: a built-in list of two-level suffixes,
+    a rule for <generic word>.<country code>, and the hosting platforms whose
+    subdomains are separate publishers. A host that is itself a suffix is returned
+    unchanged (gov.uk is a site)."""
     labels = [x for x in host.lower().strip(".").split(".") if x]
-    if len(labels) <= 2:
-        return ".".join(labels)
-    if ".".join(labels[-2:]) in _TWO_LEVEL_SUFFIXES and len(labels) >= 3:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
+    for n in (3, 2):
+        if len(labels) > n and ".".join(labels[-n:]) in _PLATFORM_SUFFIXES:
+            if labels[-n - 1] == "www":
+                return ".".join(labels[-n:])
+            return ".".join(labels[-n - 1 :])
+    keep = _suffix_labels(labels) + 1
+    return ".".join(labels[-keep:]) if len(labels) > keep else ".".join(labels)
+
+
+def _idna(host: str) -> str:
+    """ASCII form of a host. IDNA 2008 when the idna package is there (the 2003 codec in
+    the standard library turns the German sharp s into ss, a different registration)."""
+    try:
+        import idna
+    except ImportError:
+        return host.encode("idna").decode("ascii")
+    return idna.encode(host, uts46=True, transitional=False).decode("ascii")
 
 
 def normalise_domain(text: str, reduce: bool = True) -> str:
@@ -112,10 +159,19 @@ def normalise_domain(text: str, reduce: bool = True) -> str:
     raw = (text or "").strip()
     if not raw:
         raise ValueError("empty domain")
-    if "://" in raw or "/" in raw or raw.lower().startswith("www."):
+    try:
+        ipaddress.ip_address(raw.strip("[]"))
+    except ValueError:
+        pass
+    else:
+        raise ValueError(f"{raw} is an address, not a domain")
+    if "://" in raw or "/" in raw or ":" in raw or "@" in raw or raw.lower().startswith("www."):
         if "://" not in raw:
             raw = "https://" + raw
-        host = urlsplit(raw).hostname or ""
+        try:
+            host = urlsplit(raw).hostname or ""
+        except ValueError as exc:
+            raise ValueError(f"not a valid domain: {text!r}") from exc
     else:
         host = raw
     host = host.strip().strip(".").lower()
@@ -128,7 +184,7 @@ def normalise_domain(text: str, reduce: bool = True) -> str:
     else:
         raise ValueError(f"{host} is an address, not a domain")
     try:
-        host = host.encode("idna").decode("ascii")
+        host = _idna(host)
     except UnicodeError as exc:
         raise ValueError(f"not a valid domain: {text!r}") from exc
     labels = host.split(".")
@@ -297,10 +353,21 @@ def parse_rdap_ip(data: dict[str, Any]) -> dict:
 # dns -------------------------------------------------------------------------------------
 
 
+class LookupFailed(ValueError):
+    """The source answered, but with a failure of its own (a DNS SERVFAIL inside an
+    HTTP 200). Recorded as a failed lookup so it is never diffed as a real answer."""
+
+
 def parse_doh(data: dict[str, Any], rtype: str) -> dict:
-    """Comparable summary of a DNS JSON answer: the records of the asked type."""
+    """Comparable summary of a DNS JSON answer: the records of the asked type.
+
+    NOERROR and NXDOMAIN are answers. Any other response code (SERVFAIL, REFUSED) is the
+    resolver failing, and raises LookupFailed: stored as an answer it would read as
+    every record vanishing and coming back."""
     code = DNS_TYPE_CODES.get(rtype)
     status = int(data.get("Status", -1))
+    if status not in (0, 3):
+        raise LookupFailed(f"the resolver answered {DNS_RCODES.get(status, status)}")
     records: list[str] = []
     answers: list[dict] = []
     for a in data.get("Answer") or []:
@@ -368,37 +435,64 @@ def parse_trace(text: str) -> dict[str, str]:
 
 
 def parse_resolvers(text: str, flavour: str) -> list[dict]:
-    """Local resolvers from `scutil --dns` output (darwin) or resolv.conf (linux)."""
+    """Local resolvers from `scutil --dns` output (darwin) or resolv.conf (linux).
+
+    Each has a `default` flag: True for the resolvers ordinary lookups go to. On darwin
+    that is the first section only, without the blocks that serve one domain (a
+    `domain` line) or are marked Supplemental; the scoped section always repeats the
+    physical interface's resolver and says nothing about where queries leave."""
     out: list[dict] = []
     if flavour == "darwin":
-        block_servers: list[str] = []
-        iface = None
+        block: dict | None = None
+        scoped = False
+
+        def flush() -> None:
+            if block:
+                for s in block["servers"]:
+                    out.append(
+                        {
+                            "nameserver": s,
+                            "interface": block["iface"],
+                            "default": not (scoped_block or block["domain"] or block["extra"]),
+                        }
+                    )
+
+        scoped_block = False
         for line in text.splitlines():
             line = line.strip()
-            if line.startswith("resolver #"):
-                for s in block_servers:
-                    out.append({"nameserver": s, "interface": iface})
-                block_servers, iface = [], None
+            if line.startswith("DNS configuration"):
+                flush()
+                block = None
+                scoped = "scoped" in line
+            elif line.startswith("resolver #"):
+                flush()
+                block = {"servers": [], "iface": None, "domain": False, "extra": False}
+                scoped_block = scoped
+            elif block is None:
+                continue
             elif line.startswith("nameserver["):
-                block_servers.append(line.split(":", 1)[1].strip())
+                block["servers"].append(line.split(":", 1)[1].strip())
             elif line.startswith("if_index"):
                 m = re.search(r"\(([^)]+)\)", line)
-                iface = m.group(1) if m else None
-        for s in block_servers:
-            out.append({"nameserver": s, "interface": iface})
+                block["iface"] = m.group(1) if m else None
+            elif line.startswith("domain"):
+                block["domain"] = True
+            elif line.startswith("flags") and "Supplemental" in line:
+                block["extra"] = True
+        flush()
     else:
         for line in text.splitlines():
             parts = line.split()
             if len(parts) >= 2 and parts[0] == "nameserver":
-                out.append({"nameserver": parts[1], "interface": None})
-    seen: set[tuple] = set()
-    unique = []
+                out.append({"nameserver": parts[1], "interface": None, "default": True})
+    unique: dict[tuple, dict] = {}
     for r in out:
         key = (r["nameserver"], r["interface"])
-        if key not in seen:
-            seen.add(key)
-            unique.append(r)
-    return unique
+        if key in unique:
+            unique[key]["default"] = unique[key]["default"] or r["default"]
+        else:
+            unique[key] = r
+    return list(unique.values())
 
 
 def is_tunnel_interface(name: str | None) -> bool:
@@ -407,6 +501,9 @@ def is_tunnel_interface(name: str | None) -> bool:
 
 
 # comparison -------------------------------------------------------------------------------
+
+# The field name of an A/AAAA change that stayed inside the same hosting networks.
+ROTATION_FIELD = "records (rotation within the same network)"
 
 COMPARED_FIELDS = {
     "rdap": ("status", "registered", "expires", "nameservers", "registrar", "registrant", "dnssec"),

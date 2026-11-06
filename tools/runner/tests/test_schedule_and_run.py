@@ -15,9 +15,19 @@ def test_steps_start_from_defaults_and_can_be_changed(runner):
     assert a["args"] == {"since": "24h"} and a["last_started_at"] is None and a["next_due"] is None
     assert steps[4]["enabled"] == 0 and not steps[4]["due"]
     assert runner.due() == ["net-a", "net-b", "local-c", "local-skip"]
-    s = runner.set("net-a", every_seconds=1800, args={"since": "48h", "extra": "x"})
-    assert s["every"] == "30m" and s["args"] == {"since": "48h", "extra": "x"}
-    assert runner.set("net-a", args={"extra": ""})["args"] == {"since": "48h"}
+    s = runner.set("net-a", every_seconds=1800, args={"since": "48H"})
+    assert s["every"] == "30m" and s["args"] == {"since": "48h"}
+    assert runner.set("net-a", args={"since": ""})["args"] == {"since": "24h"}  # back to the default
+    assert runner.set("net-a", args={"since": "48h"})["args"] == {"since": "48h"}
+    # a value the step could not use is refused when it is set, not on every later run
+    for bad in ({"since": "1 day"}, {"since": "last"}, {"extra": "x"}):
+        with pytest.raises(ValueError):
+            runner.set("net-a", args=bad)
+    with pytest.raises(ValueError, match="takes no arguments"):
+        runner.set("local-c", args={"since": "24h"})
+    with pytest.raises(ValueError, match="at most 366 days"):
+        runner.set("net-a", every_seconds=999999 * 604800)
+    assert runner.steps()[0]["every"] == "30m" and runner.steps()[0]["args"] == {"since": "48h"}
     assert runner.set("off-e", enabled=True)["enabled"] == 1
     assert runner.set("net-b", enabled=False)["due"] is False
     with pytest.raises(ValueError):
@@ -150,9 +160,63 @@ def test_second_process_is_refused_while_a_run_holds_the_lock(runner, calls, dat
         handle.close()
     assert runner.run().run_id == 1
     # nothing due does not need the lock
-    handle = open(data_dir / "runner.lock", "w")
+    handle = open(data_dir / "runner.lock", "a+")
     fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
         assert runner.run().nothing_due
+        # a contender leaves the holder's line in the lock file alone
+        handle.write("4242 holder\n")
+        handle.flush()
+        with pytest.raises(RunnerBusy):
+            runner.run(["local-c"])
+        assert (data_dir / "runner.lock").read_text().endswith("4242 holder\n")
     finally:
         handle.close()
+
+
+def test_a_lock_that_cannot_be_taken_at_all_is_not_reported_as_busy(runner, monkeypatch):
+    import errno
+
+    def no_locks(handle, flags):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    with pytest.raises(OSError, match="No locks available") as raised:
+        runner.run()
+    assert not isinstance(raised.value, RunnerBusy)
+
+
+def test_what_to_run_is_decided_after_the_lock_is_held(data_dir, calls):
+    """Process B asked what was due while A was still finishing; by the time B holds the
+    lock A has run those steps, and B must not run them again."""
+    b = make_runner(data_dir, calls)
+    a = make_runner(data_dir, calls)
+    take = b._lock
+
+    def a_finishes_first():
+        a.run()
+        return take()
+
+    b._lock = a_finishes_first
+    result = b.run()
+    assert result.nothing_due
+    assert [c[0] for c in calls] == ["net-a", "net-b", "local-c", "local-skip"]
+
+
+def test_an_hourly_step_runs_every_hour_on_a_half_hour_tick(data_dir, calls):
+    """The scheduler fires a few seconds early or late each time, and a step starts
+    after the gate and the steps before it. Neither may push an hourly step to 90
+    minutes."""
+    jitter = [7, 2, 9, 1, 4, 0, 8, 3, 6, 2, 5, 1, 7]  # seconds after each half hour
+    ran_at = []
+    for tick, late in enumerate(jitter):
+        when = NOW + timedelta(minutes=30 * tick, seconds=late)
+        r = make_runner(data_dir, calls, now=when)
+        r.set("net-b", enabled=False)
+        if any(s.step == "net-a" for s in r.run(trigger="schedule").steps):
+            ran_at.append(tick)
+        r.conn.close()
+    assert ran_at == [0, 2, 4, 6, 8, 10, 12]
+    row = make_runner(data_dir, calls, now=NOW + timedelta(hours=6, minutes=10)).steps()[0]
+    assert row["anchor_at"] == "2026-11-05T15:00:07Z" and row["next_due"] == "2026-11-05T16:00:07Z"
+    assert not row["due"]

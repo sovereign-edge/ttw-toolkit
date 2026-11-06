@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from ttw_archiver import TOOL
 from ttw_archiver import wayback as wb
@@ -16,7 +17,7 @@ from ttw_core import extract, paths, report, store
 from ttw_core.browser import BrowserFetcher, RenderResult
 from ttw_core.browser import availability as browser_availability
 from ttw_core.fetch import Fetcher, FetchResult, default_fetcher
-from ttw_core.timeutil import is_due, iso_z, now_iso, parse_interval, utcnow
+from ttw_core.timeutil import is_due, iso_z, normalise, now_iso, parse_interval, utcnow
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -120,6 +121,9 @@ class Archiver:
         capture of it a headless browser render (for client-side sites); None leaves the
         setting as it is."""
         interval = parse_interval(every) if isinstance(every, str) else every
+        parts = urlsplit(url)
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            raise ValueError(f"only http and https addresses can be tracked: {url!r}")
         existing = self.resolve(url)
         if existing is None:
             self.conn.execute(
@@ -350,6 +354,8 @@ class Archiver:
             extract_text = False
         elif r.ok:
             kind, note, instruction, extract_text = "browser", f"browser: {r.engine}", None, True
+            if r.warning:
+                note += f"; {r.warning}"
         else:
             kind = "error"
             note = f"error: {r.error or r.reason or ('HTTP ' + str(r.status))} (browser)"
@@ -433,6 +439,10 @@ class Archiver:
     ) -> CaptureOutcome:
         """Enter a browser-saved copy into the evidence chain with note manual_import."""
         path = Path(path)
+        # every stored time is ISO 8601 UTC with Z: comparisons across tools rely on it
+        stamp = normalise(captured_at) if captured_at else now_iso()
+        if stamp is None:
+            raise ValueError(f"not a date or time: {captured_at!r}")
         body = path.read_bytes()
         sha256 = store.sha256_hex(body)
         tracked = self.track(url, label=label)
@@ -457,7 +467,7 @@ class Archiver:
             tracked,
             body=body,
             sha256=sha256,
-            captured_at=captured_at or now_iso(),
+            captured_at=stamp,
             requested_url=url,
             final_url=url,
             status=None,
@@ -565,7 +575,7 @@ class Archiver:
         tracked = ref if isinstance(ref, sqlite3.Row) else self.require(ref)
         latest = self.conn.execute(
             "SELECT capture_id FROM archiver_captures WHERE tracked_id = ? "
-            "ORDER BY capture_id DESC LIMIT 1",
+            "AND kind != 'screenshot' ORDER BY capture_id DESC LIMIT 1",
             (tracked["id"],),
         ).fetchone()
         outcome = wb.save_page_now(self.fetcher, tracked["url"], sleep=self._sleep)

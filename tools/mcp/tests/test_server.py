@@ -118,3 +118,18 @@ def test_brief_tools(data_dir):
     assert "| 0 | 0 |" in tools.brief_history()
     assert "daily-brief" in tools.runner_steps()
     assert chr(0x2014) not in shown + written
+
+
+def test_the_connector_reads_the_repo_env_before_serving(monkeypatch):
+    from ttw_mcp import server
+
+    seen = []
+
+    class Stub:
+        def run(self, transport):
+            seen.append(transport)
+
+    monkeypatch.setattr(server.envfile, "load_repo_env", lambda: seen.append("env") or [])
+    monkeypatch.setattr(server, "build_server", lambda: Stub())
+    server.main()
+    assert seen == ["env", "stdio"]

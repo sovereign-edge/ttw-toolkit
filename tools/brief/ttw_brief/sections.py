@@ -13,6 +13,7 @@ infrastructure moved. Routine volume (new posts, term matches) stays in the coun
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -27,6 +28,8 @@ LIST_MAX = 25
 NAMES_MAX = 3
 EXCERPT_LEAD = 30
 GATE_STEP = "opsec-gate"
+HELD_BACK = "held back by the opsec gate"
+ROTATION_PREFIX = "records (rotation"
 # A schedule that has been used before and has started nothing for this long is flagged.
 SILENT_AFTER = 86400
 
@@ -82,6 +85,10 @@ def _has(conn: sqlite3.Connection, *tables: str) -> bool:
     return all(t in names for t in tables)
 
 
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
 def _n(conn: sqlite3.Connection, sql: str, args: Sequence = ()) -> int:
     return int(conn.execute(sql, tuple(args)).fetchone()[0] or 0)
 
@@ -118,6 +125,30 @@ def changed_excerpt(old: str | None, new: str | None, limit: int = TEXT_MAX) -> 
     return cut(a), cut(b)
 
 
+def _edit_sides(e: sqlite3.Row) -> tuple[str, str, str]:
+    """(what changed, was, now) for a Telegram edit. When the words are the same, the
+    sides show the addresses the post links to; a change in what it carries is named."""
+    what = e["what"] or "text"
+    kinds = [k.strip() for k in what.split(",")]
+    was: list[str] = []
+    now: list[str] = []
+    if "text" in kinds:
+        a, b = changed_excerpt(e["old_text"], e["new_text"])
+        was.append(a)
+        now.append(b)
+    if "links" in kinds:
+        for side, raw in ((was, e["old_links_json"]), (now, e["new_links_json"])):
+            try:
+                urls = sorted({str(x.get("url") or "") for x in json.loads(raw or "[]")} - {""})
+            except (ValueError, AttributeError, TypeError):
+                urls = []
+            side.append("links: " + (", ".join(urls) or "(none)"))
+    if "media" in kinds and not was:
+        was.append("(what the post carries changed; see the Telegram page)")
+        now.append("")
+    return what, "; ".join(was), "; ".join(x for x in now if x)
+
+
 def plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
@@ -137,15 +168,22 @@ def _block(title: str, headers: list[str], rows: list[list[Cell]], empty: str = 
 
 
 def _spans(
-    conn: sqlite3.Connection, table: str, key: str, cols: Sequence[str], window: Window
+    conn: sqlite3.Connection,
+    table: str,
+    key: str,
+    cols: Sequence[str],
+    window: Window,
+    usable: str = "1 = 1",
 ) -> dict[str, tuple[sqlite3.Row, sqlite3.Row]]:
     """For every key read inside the window: the reading that opens the window and the
     latest one. The opening reading is the last one at or before the window start, else
-    the first one inside it. Keys with a single reading have nothing to compare."""
+    the first one inside it. Keys with a single reading have nothing to compare.
+    `usable` leaves out readings that carry no value (a preview that showed no count),
+    so an empty reading is never taken as the baseline."""
     rows = conn.execute(
         f"""SELECT {key} AS k, snapshot_at, {", ".join(cols)} FROM {table}
-            WHERE snapshot_at <= ? AND {key} IN
-              (SELECT {key} FROM {table} WHERE {_in("snapshot_at")})
+            WHERE snapshot_at <= ? AND {usable} AND {key} IN
+              (SELECT {key} FROM {table} WHERE {_in("snapshot_at")} AND {usable})
             ORDER BY {key}, snapshot_at""",
         (window.end, *window.args),
     ).fetchall()
@@ -169,22 +207,29 @@ def archiver(conn: sqlite3.Connection, w: Window) -> Section | None:
         return None
     s = Section("archiver", "Page edits", "/archiver")
     s.in_use = _n(conn, "SELECT COUNT(*) FROM tracked_urls") > 0
-    diffs = conn.execute(
-        f"""SELECT d.tracked_id, d.from_capture, d.to_capture, d.added_chars, d.removed_chars,
-                   c.captured_at, t.url, t.label
-            FROM text_diffs d
-            JOIN captures c ON c.id = d.to_capture
-            JOIN tracked_urls t ON t.id = d.tracked_id
-            WHERE d.changed = 1 AND {_in("c.captured_at")}
-            ORDER BY c.captured_at DESC, d.to_capture DESC, d.from_capture DESC""",
+    # For each capture in the window, the comparison that counts is the one against the
+    # capture just before it in time (the archiver's own rule). Comparisons an operator
+    # ran against older captures are also stored, and say nothing about this window.
+    changed = conn.execute(
+        f"""SELECT x.tracked_id, x.from_capture, x.to_capture, x.captured_at, x.url, x.label,
+                   d.added_chars, d.removed_chars
+            FROM (
+              SELECT ac.tracked_id, c.id AS to_capture, c.captured_at, t.url, t.label,
+                     (SELECT c2.id FROM archiver_captures a2
+                        JOIN captures c2 ON c2.id = a2.capture_id
+                       WHERE a2.tracked_id = ac.tracked_id AND c2.text_path IS NOT NULL
+                         AND (c2.captured_at, c2.id) < (c.captured_at, c.id)
+                       ORDER BY c2.captured_at DESC, c2.id DESC LIMIT 1) AS from_capture
+              FROM archiver_captures ac
+              JOIN captures c ON c.id = ac.capture_id
+              JOIN tracked_urls t ON t.id = ac.tracked_id
+              WHERE c.text_path IS NOT NULL AND {_in("c.captured_at")}
+            ) x
+            JOIN text_diffs d ON d.from_capture = x.from_capture AND d.to_capture = x.to_capture
+            WHERE d.changed = 1
+            ORDER BY x.captured_at DESC, x.to_capture DESC""",
         w.args,
     ).fetchall()
-    # A capture can be diffed against several earlier ones; keep the nearest predecessor.
-    changed, seen = [], set()
-    for d in diffs:
-        if d["to_capture"] not in seen:
-            seen.add(d["to_capture"])
-            changed.append(d)
     troubles = conn.execute(
         f"""SELECT t.id AS tracked_id, t.url, t.label, ac.kind, c.captured_at, c.status, c.note
             FROM archiver_captures ac
@@ -282,11 +327,24 @@ def watch(conn: sqlite3.Connection, w: Window) -> Section | None:
              AND last_run_at > ? ORDER BY name""",
         (w.start,),
     ).fetchall()
+    lost = conn.execute(
+        f"""SELECT first_seen_at, source, title, url, status FROM watch_items
+            WHERE status IN ('refused', 'error') AND {_in("first_seen_at")}
+            ORDER BY first_seen_at DESC, id DESC""",
+        w.args,
+    ).fetchall()
     s.counts = {
         "new items": sum(r["n"] for r in new),
         "alert hits": len(hits),
         "sources failing": len(failing),
+        "items not captured": len(lost),
     }
+    if lost:
+        why = names([r["source"] + ": " + r["status"] for r in lost])
+        s.problems.append(
+            f"{plural(len(lost), 'new official item')} could not be captured ({why}); "
+            "alert rules were not checked against them"
+        )
     if hits:
         s.signals.append(
             f"{plural(len(hits), 'official alert hit')} on "
@@ -322,6 +380,18 @@ def watch(conn: sqlite3.Connection, w: Window) -> Section | None:
             "(no new items in the window)",
         )
     )
+    if lost:
+        s.blocks.append(
+            _block(
+                "New items that could not be captured",
+                ["first seen (UTC)", "source", "item", "why"],
+                [
+                    [r["first_seen_at"], r["source"],
+                     Link(short(r["title"], 90) or r["url"], r["url"]), r["status"]]
+                    for r in lost
+                ],
+            )
+        )
     if failing:
         s.blocks.append(
             _block(
@@ -435,8 +505,11 @@ def telegram(conn: sqlite3.Connection, w: Window) -> Section | None:
             GROUP BY t.id ORDER BY n DESC, t.set_name, t.query""",
         w.args,
     ).fetchall()
+    detail = "what" in _columns(conn, "telegram_post_edits")
     edits = conn.execute(
-        f"""SELECT seen_at, ref, old_text, new_text FROM telegram_post_edits
+        f"""SELECT seen_at, ref, old_text, new_text,
+                   {"what, old_links_json, new_links_json" if detail else "NULL AS what"}
+            FROM telegram_post_edits
             WHERE {_in("seen_at")} ORDER BY seen_at DESC, id DESC""",
         w.args,
     ).fetchall()
@@ -452,13 +525,13 @@ def telegram(conn: sqlite3.Connection, w: Window) -> Section | None:
            WHERE c.last_error IS NOT NULL AND c.last_error != '' ORDER BY c.username"""
     ).fetchall()
     movers = []
-    for ref, (base, last) in _spans(conn, "telegram_views", "ref", ("views",), w).items():
-        if base["views"] is not None and last["views"] is not None:
-            if last["views"] > base["views"]:
-                movers.append(
-                    (last["views"] - base["views"], ref, base["views"], last["views"],
-                     base["snapshot_at"])
-                )
+    spans = _spans(conn, "telegram_views", "ref", ("views",), w, "views IS NOT NULL")
+    for ref, (base, last) in spans.items():
+        if last["views"] > base["views"]:
+            movers.append(
+                (last["views"] - base["views"], ref, base["views"], last["views"],
+                 base["snapshot_at"])
+            )
     movers.sort(key=lambda m: (-m[0], m[1]))
     s.counts = {
         "new posts": _n(
@@ -486,11 +559,8 @@ def telegram(conn: sqlite3.Connection, w: Window) -> Section | None:
     s.blocks.append(
         _block(
             "Edited posts",
-            ["seen (UTC)", "post", "was", "now"],
-            [
-                [e["seen_at"], post(e["ref"]), *changed_excerpt(e["old_text"], e["new_text"])]
-                for e in edits
-            ],
+            ["seen (UTC)", "post", "changed", "was", "now"],
+            [[e["seen_at"], post(e["ref"]), *_edit_sides(e)] for e in edits],
             "(no edit seen in the window)",
         )
     )
@@ -551,7 +621,8 @@ def reddit(conn: sqlite3.Connection, w: Window) -> Section | None:
     }
     spans = _spans(conn, "reddit_post_stats", "post_id", ("score", "num_comments"), w)
     rows: list[list[Cell]] = []
-    for post_id in sorted(set(spans) | set(new_comments)):
+    tracked = {r[0] for r in conn.execute("SELECT post_id FROM reddit_tracked")}
+    for post_id in sorted((set(spans) | set(new_comments)) & tracked):
         p = conn.execute(
             "SELECT subreddit, title, permalink FROM reddit_posts WHERE id = ?", (post_id,)
         ).fetchone()
@@ -577,8 +648,8 @@ def reddit(conn: sqlite3.Connection, w: Window) -> Section | None:
             ]
         )
     s.counts = {
-        "threads with new readings": len(spans),
-        "new comments": sum(new_comments.values()),
+        "threads with new readings": len(set(spans) & tracked),
+        "new comments": sum(n for post_id, n in new_comments.items() if post_id in tracked),
     }
     s.blocks.append(
         _block(
@@ -608,15 +679,18 @@ def domains(conn: sqlite3.Connection, w: Window) -> Section | None:
             GROUP BY source ORDER BY n DESC, source""",
         w.args,
     ).fetchall()
+    # an address moving inside the same hosting network is a pool rotating, not a move
+    real = [c for c in changes if not c["field"].startswith(ROTATION_PREFIX)]
     s.counts = {
         "lookups": _n(conn, f"SELECT COUNT(*) FROM domain_runs WHERE {_in('ran_at')}", w.args),
-        "changes": len(changes),
+        "changes": len(real),
+        "address rotations": len(changes) - len(real),
         "failed lookups": sum(f["n"] for f in failures),
     }
-    if changes:
-        changed = [c["domain"] for c in changes]
+    if real:
+        changed = [c["domain"] for c in real]
         s.signals.append(
-            f"{plural(len(changes), 'infrastructure change')} on "
+            f"{plural(len(real), 'infrastructure change')} on "
             f"{plural(len(set(changed)), 'domain')}: {names(changed)}"
         )
     for f in failures:
@@ -680,8 +754,9 @@ def tracers(conn: sqlite3.Connection, w: Window) -> Section | None:
         new_edges = {
             r["case_id"]: r["n"]
             for r in conn.execute(
-                f"""SELECT case_id, COUNT(*) AS n FROM cite_edges
-                    WHERE {_in("created_at")} GROUP BY case_id""",
+                f"""SELECT e.case_id, COUNT(*) AS n FROM cite_edges e
+                    JOIN cite_candidates k ON k.id = e.candidate_id
+                    WHERE {_in("k.added_at")} GROUP BY e.case_id""",
                 w.args,
             )
         }
@@ -711,11 +786,11 @@ def tracers(conn: sqlite3.Connection, w: Window) -> Section | None:
                 ]
             )
     s.in_use = cases > 0
-    s.counts = {"new candidates": found, "new citation edges": edges}
+    s.counts = {"new candidates": found, "citation edges on new candidates": edges}
     s.blocks.append(
         _block(
             "Cases with new material",
-            ["case", "tracer", "new candidates", "of which relevant", "new edges"],
+            ["case", "tracer", "new candidates", "of which relevant", "edges on new candidates"],
             rows,
             "(no case gained candidates or edges in the window)",
         )
@@ -725,10 +800,17 @@ def tracers(conn: sqlite3.Connection, w: Window) -> Section | None:
 
 def collection(conn: sqlite3.Connection, w: Window) -> Section | None:
     s = Section("collection", "Collection health", "/runner")
+    # a screenshot is the picture of a capture, not a request with an answer of its own
+    shots = (
+        "id NOT IN (SELECT capture_id FROM archiver_captures WHERE kind = 'screenshot')"
+        if _has(conn, "archiver_captures")
+        else "1 = 1"
+    )
     by_tool = conn.execute(
         f"""SELECT tool, COUNT(*) AS n,
                    SUM(CASE WHEN status IS NULL OR status >= 400 THEN 1 ELSE 0 END) AS bad
-            FROM captures WHERE {_in("captured_at")} GROUP BY tool ORDER BY n DESC, tool""",
+            FROM captures WHERE {_in("captured_at")} AND {shots}
+            GROUP BY tool ORDER BY n DESC, tool""",
         w.args,
     ).fetchall()
     s.counts = {"captures": sum(r["n"] for r in by_tool)}
@@ -754,13 +836,24 @@ def collection(conn: sqlite3.Connection, w: Window) -> Section | None:
                 GROUP BY step, result ORDER BY n DESC, step""",
             w.args,
         ).fetchall()
-        gate = [f for f in failed if f["step"] == GATE_STEP]
         steps = [f for f in failed if f["step"] != GATE_STEP]
-        s.counts.update({"runs": runs, "failed steps": len(steps), "gate holds": len(gate)})
-        if gate:
+        # A hold is told by the steps it held back, not by the gate row's status: under
+        # policy warn the check itself is recorded as ok while nothing is collected.
+        held = conn.execute(
+            f"""SELECT DISTINCT run_id FROM runner_step_runs
+                WHERE status = 'skipped' AND result LIKE ? AND {_in("started_at")}
+                ORDER BY run_id DESC""",
+            (HELD_BACK + "%", *w.args),
+        ).fetchall()
+        s.counts.update({"runs": runs, "failed steps": len(steps), "gate holds": len(held)})
+        if held:
+            why = conn.execute(
+                "SELECT result FROM runner_step_runs WHERE run_id = ? AND step = ?",
+                (held[0]["run_id"], GATE_STEP),
+            ).fetchone()
             s.problems.append(
-                f"the opsec gate held the network steps back in {plural(len(gate), 'run')} "
-                f"({short(gate[0]['result'], 100)})"
+                f"the opsec gate held the network steps back in {plural(len(held), 'run')} "
+                f"({short(why['result'] if why else '', 100)})"
             )
         if steps:
             s.problems.append(
@@ -823,12 +916,37 @@ def collection(conn: sqlite3.Connection, w: Window) -> Section | None:
             )
 
     if _has(conn, "evidence_manifests") and _n(conn, "SELECT COUNT(*) FROM evidence_manifests"):
-        written = _n(
-            conn, f"SELECT COUNT(*) FROM evidence_manifests WHERE {_in('generated_at')}", w.args
-        )
-        if s.counts["captures"] and not written:
+        # Day by day: a day's manifest must be at least as new as that day's last
+        # capture. Today is left out (its manifest is not due yet), and so is a day no
+        # manifest run has had the chance to revisit.
+        today = w.end[:10]
+        days = conn.execute(
+            f"""SELECT substr(captured_at, 1, 10) AS day FROM captures
+                WHERE {_in("captured_at")} GROUP BY day ORDER BY day""",
+            w.args,
+        ).fetchall()
+        uncovered = []
+        for d in (r["day"] for r in days if r["day"] < today):
+            latest = conn.execute(
+                "SELECT MAX(captured_at) FROM captures WHERE substr(captured_at, 1, 10) = ?", (d,)
+            ).fetchone()[0]
+            manifest = conn.execute(
+                "SELECT generated_at FROM evidence_manifests WHERE date = ? AND superseded = 0 "
+                "ORDER BY id DESC LIMIT 1",
+                (d,),
+            ).fetchone()
+            revisited = _n(
+                conn,
+                "SELECT COUNT(*) FROM evidence_manifests WHERE generated_at > ? "
+                "AND substr(generated_at, 1, 10) > ?",
+                (latest, d),
+            )
+            if revisited and (manifest is None or manifest["generated_at"] < latest):
+                uncovered.append(d)
+        if uncovered:
             s.problems.append(
-                "captures were stored in the window but no evidence manifest was written"
+                f"captures of {names(uncovered)} are in no evidence manifest: the manifest for "
+                "that day was written before them (or never) and later runs did not redo it"
             )
     return s
 

@@ -21,7 +21,9 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-_md = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
+# Reports quote text from watched sites. Raw HTML is off, and so is the image rule: a
+# report must never make the reader's browser fetch an address a watched party chose.
+_md = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table").disable("image")
 
 TOOLS = [
     ("brief", "Brief", "/brief"),

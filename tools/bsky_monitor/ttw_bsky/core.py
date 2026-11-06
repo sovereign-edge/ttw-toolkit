@@ -453,6 +453,7 @@ class BskyMonitor:
                     self.conn.execute(
                         "UPDATE bsky_watch_accounts SET did = ? WHERE id = ?", (did, account["id"])
                     )
+                    self.conn.commit()  # nothing stays open while the feed is fetched
                     actor = did
                 else:
                     summary.errors.append(f"{account['handle']}: {err}")

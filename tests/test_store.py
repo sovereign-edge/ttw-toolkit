@@ -74,3 +74,39 @@ def test_insert_and_get_capture(conn):
     got = store.get_capture(conn, cid)
     assert got["final_url"] == "https://b"
     assert json.loads(got["headers_json"])["set-cookie"] == ["a", "b"]
+
+
+def test_processes_that_start_together_migrate_one_at_a_time(tmp_path):
+    """The scheduled run and the app can open the database in the same instant after an
+    upgrade. Both used to see the new migration as pending, and the slower one failed on
+    a column that already existed."""
+    import threading
+
+    mig = tmp_path / "racetool" / "migrations"
+    mig.mkdir(parents=True)
+    (mig / "0001_t.sql").write_text("CREATE TABLE race_t(id INTEGER PRIMARY KEY);")
+    (mig / "0002_col.sql").write_text("ALTER TABLE race_t ADD COLUMN extra TEXT;")
+    db = tmp_path / "data" / "ttw.db"
+    errors: list[BaseException] = []
+    applied: list[list[str]] = []
+    start = threading.Barrier(8)
+
+    def open_and_migrate() -> None:
+        try:
+            start.wait()
+            conn = store.connect(db)
+            applied.append(store.migrate(conn, [mig]))
+            conn.close()
+        except BaseException as exc:  # noqa: BLE001 - collected for the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=open_and_migrate) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    # exactly one of them applied each migration
+    done = sorted(name for names in applied for name in names)
+    assert done.count("racetool/0001_t.sql") == 1 and done.count("racetool/0002_col.sql") == 1
+    assert store.BUSY_TIMEOUT >= 30

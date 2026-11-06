@@ -443,6 +443,10 @@ class Tracer:
         """Fetch every pickup without a capture, through the archiver. Resumable.
         browser=True renders each page in a headless browser (DOM plus screenshot)."""
         case = self._require(slug)
+        if browser:
+            # checked once: a browser that cannot run must not be recorded as one failed
+            # capture per pending item, which would mark every one of them as done
+            self.arch.browser.require()
         summary = CaptureSummary()
         pending: list[sqlite3.Row] = []
         for p in self.pickups(slug):

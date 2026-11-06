@@ -12,6 +12,14 @@ from ttw_runner import __version__, envfile, launchd
 from ttw_runner.core import GATE_POLICIES, Runner, RunnerBusy, render_run
 
 BUSY_EXIT = 3
+# A run that finished but had failed steps, or network steps the opsec gate held back.
+ATTENTION_EXIT = 4
+
+
+def _finish(result) -> None:
+    click.echo(render_run(result))
+    if result.needs_attention:
+        raise SystemExit(ATTENTION_EXIT)
 
 
 @click.group()
@@ -20,9 +28,7 @@ BUSY_EXIT = 3
 def main(ctx: click.Context) -> None:
     """Run the toolkit's periodic steps on a schedule, behind an opsec gate."""
     if ctx.obj is None:
-        root = paths.repo_root()
-        if root is not None:
-            envfile.load(root / ".env")
+        envfile.load_repo_env()
         ctx.obj = Runner()
 
 
@@ -103,7 +109,7 @@ def due(runner: Runner, dry_run: bool) -> None:
     except RunnerBusy as exc:
         click.echo(str(exc))
         raise SystemExit(BUSY_EXIT) from exc
-    click.echo(render_run(result))
+    _finish(result)
 
 
 @main.command()
@@ -121,7 +127,7 @@ def now(runner: Runner, names: tuple[str, ...], run_all: bool) -> None:
         raise SystemExit(BUSY_EXIT) from exc
     except LookupError as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(render_run(result))
+    _finish(result)
 
 
 @main.command()
@@ -172,7 +178,7 @@ def launchd_cmd(runner: Runner, every: str, write_to: Path | None) -> None:
     else:
         click.echo(text.rstrip())
     click.echo("")
-    click.echo(launchd.instructions(write_to, seconds, root))
+    click.echo(launchd.instructions(write_to, seconds, root, data_dir=runner.data_dir))
 
 
 if __name__ == "__main__":

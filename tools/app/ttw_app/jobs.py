@@ -106,6 +106,7 @@ class JobRunner:
                     (now_iso(), result, job_id),
                 )
             except Exception as exc:  # noqa: BLE001 - a job failure must not kill the worker
+                conn.rollback()  # whatever the job left open is undone, not committed by the log
                 ctx.log(traceback.format_exc())
                 conn.execute(
                     "UPDATE app_jobs SET status = 'failed', finished_at = ?, error = ? "

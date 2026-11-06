@@ -52,11 +52,12 @@ def run(conn, sql: str, rows: list[tuple]) -> None:
     conn.executemany(sql, rows)
 
 
-def capture(conn, cid: int, tool: str, url: str, at: str, status: int | None = 200) -> None:
+def capture(conn, cid: int, tool: str, url: str, at: str, status: int | None = 200, text: bool = True) -> None:
     conn.execute(
         "INSERT INTO captures(id, tool, requested_url, final_url, status, captured_at, sha256, "
-        "raw_path) VALUES (?,?,?,?,?,?,?,?)",
-        (cid, tool, url, url, status, at, f"{cid:064x}", f"raw/{tool}/{cid}.html"),
+        "raw_path, text_path) VALUES (?,?,?,?,?,?,?,?,?)",
+        (cid, tool, url, url, status, at, f"{cid:064x}", f"raw/{tool}/{cid}.html",
+         f"text/{tool}/{cid}.txt" if text and status == 200 else None),
     )
 
 

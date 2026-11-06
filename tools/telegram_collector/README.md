@@ -56,15 +56,26 @@ twice; the views series grows by one row per post per read.
 
 Two things a pull notices that an API would not hand over:
 
-- **Edits.** A post whose text differs from the stored text gets a `telegram_post_edits`
-  row with the old and the new wording and the capture it was read from. The post row
-  then carries the new text, so the history is complete in either direction.
-- **Removals.** After a channel's pages are read, a stored post whose id lies inside the
-  id range those pages covered but which no longer appears is marked `missing_since`.
-  A post seen again has the mark cleared. Album members and service messages are not
+- **Edits.** A post that differs from the stored one gets a `telegram_post_edits` row
+  saying what changed (`text`, `links`, `media`), with both versions and the capture it
+  was read from. An edit can keep every word and point a link somewhere else, or swap
+  what the post carries; both are edits. Media is compared by what it is (how many
+  photos, a video's length, a file's name, a poll's question), not by file address, and
+  a link preview appearing later is not an edit: Telegram's servers do both on their own.
+- **Removals.** After a channel's pages are read, a stored post that should have been on
+  them (every post from the oldest one read upward, including the newest) and is not
+  there is marked `missing_since`. A post seen again has the mark cleared, even when it
+  is older than the pull window. Album members and service messages are not
   stored as posts, so they never trigger this; a post captured on its own through `post`
   that was the second item of an album can, because the preview shows an album under
   its first id. Treat a missing mark as a prompt to look, not as proof of deletion.
+
+A page that is not the channel's preview is an error, not an empty pull: a 200 page
+with no channel on it (a block page), or a page showing another channel (the handle is
+an alias or was renamed). Nothing is marked removed on the strength of such a page, and
+the response is captured all the same. Handles are taken only from Telegram links
+(`t.me`, `telegram.me`): a link to another site is refused instead of being read as a
+channel of the same name, and so are t.me features such as `joinchat` and `addstickers`.
 
 Times are the `datetime` attributes the preview prints, normalised to UTC. Views are
 stored as the preview shows them (`3.1M`, `16.2K`) and as a parsed integer, so a rise of

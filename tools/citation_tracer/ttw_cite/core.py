@@ -710,6 +710,10 @@ class CitationTracer:
         holds with extracted text is reused instead of fetched again. Resumable.
         browser=True renders each page in a headless browser (DOM plus screenshot)."""
         case = self._require(slug)
+        if browser:
+            # checked once: a browser that cannot run must not be recorded as one failed
+            # capture per pending item, which would mark every one of them as done
+            self.arch.browser.require()
         summary = CaptureSummary()
         pending = []
         for k in self.candidates(slug):

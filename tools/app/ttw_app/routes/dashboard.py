@@ -24,7 +24,10 @@ def _attention(conn: sqlite3.Connection) -> list[tuple[str, int, str]]:
         from ttw_brief.core import Brief
     except ImportError:
         return []
-    data = Brief(conn=conn, data_dir=data_dir()).collect("24h")
+    try:
+        data = Brief(conn=conn, data_dir=data_dir()).collect("24h")
+    except Exception:  # noqa: BLE001 - the dashboard must open even if the brief cannot
+        return []
     return [
         ("signals, last 24h", len(data.signals), "/brief"),
         ("collection problems, last 24h", len(data.problems), "/brief"),

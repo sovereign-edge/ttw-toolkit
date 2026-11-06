@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import click
 
+from ttw_core import envfile
 from ttw_core.timeutil import parse_interval
 from ttw_domain import __version__, opsec
 from ttw_domain.core import AddSummary, DomainIntel, profile_markdown
@@ -31,6 +32,8 @@ def _echo_add(s: AddSummary) -> None:
 def main(ctx: click.Context) -> None:
     """Domain intelligence for the outlets in a case, and an operator opsec check."""
     if ctx.obj is None:
+        # TTW_OPSEC_EXPECT and TTW_OPSEC_FORBID may live in the repo's .env
+        envfile.load_repo_env()
         ctx.obj = DomainIntel()
 
 

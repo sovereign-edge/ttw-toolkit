@@ -33,6 +33,33 @@ NO_PREVIEW = (
 )
 
 
+# A post belongs to a set when its channel is watched there or a term of the set matched
+# it. Posts, edits and removals all use this one test (alias p is telegram_posts).
+_IN_SET = """(p.channel IN (SELECT username FROM telegram_watch_channels WHERE set_name = ?)
+              OR EXISTS (SELECT 1 FROM telegram_matches m
+                         JOIN telegram_watch_terms t ON t.id = m.term_id
+                         WHERE m.ref = p.ref AND t.set_name = ?))"""
+
+
+def _wrong_page(page: Page, username: str, first: bool = True) -> str | None:
+    """Why a parsed page is not the preview of `username`, or None when it is. A page
+    after the first may be empty: that is how paging past the oldest post ends."""
+    shown = page.username
+    if shown is None:
+        if not first:
+            return None
+        return (
+            "the page shows no channel and no posts: not a channel preview (a block or "
+            "error page served with status 200?)"
+        )
+    if shown.lower() != username.lower():
+        return (
+            f"the preview is for @{shown.lower()}, not @{username}: the handle is an alias or "
+            "was renamed; watch that handle instead"
+        )
+    return None
+
+
 @dataclass
 class PullSummary:
     new_posts: int = 0
@@ -124,12 +151,22 @@ class TelegramCollector:
             ),
         )
 
-    def read(self, url: str, note: str, embed: bool = False) -> ReadResult:
+    def read(
+        self,
+        url: str,
+        note: str,
+        embed: bool = False,
+        expect: str | None = None,
+        first: bool = True,
+    ) -> ReadResult:
         """GET one preview URL and capture it, parsed or not.
 
         A refusal (robots, 401/403/429/451) and a network failure are recorded and
         reported, never retried here beyond the fetcher's own policy. A 200 that landed
-        outside t.me/s/ means the channel has no public preview.
+        outside t.me/s/ means the channel has no public preview. With expect, a page
+        that is not that channel's preview (no channel on it, or another channel's) is
+        an error too: read as a clean pull it would look like a channel with no posts.
+        The page is captured in every case; it is only returned when it can be used.
         """
         result = self.fetcher.get(url)
         page = None
@@ -138,9 +175,14 @@ class TelegramCollector:
             if not embed and not preview.is_preview_url(result.final_url):
                 error = NO_PREVIEW
             else:
-                page = preview.parse_page(result.body)
-                if embed and not page.messages:
+                try:
+                    page = preview.parse_page(result.body)
+                except Exception as exc:  # noqa: BLE001 - lxml raises several kinds
+                    error = f"unparseable page ({type(exc).__name__}: {exc})"
+                if page is not None and embed and not page.messages:
                     error = "post not shown by the preview (deleted, or the channel has none)"
+                elif page is not None and expect is not None:
+                    error = _wrong_page(page, expect, first)
         elif result.blocked:
             error = f"refused: {result.reason or result.error or result.status}"
         elif result.status is None:
@@ -148,6 +190,8 @@ class TelegramCollector:
         else:
             error = f"HTTP {result.status}"
         capture_id = self._store_capture(result, note, page)
+        if error is not None and not embed:
+            page = None
         return ReadResult(page, capture_id, result, error)
 
     # watchlist ------------------------------------------------------------------------------
@@ -182,7 +226,9 @@ class TelegramCollector:
             (set_name, username, now),
         )
         self.conn.commit()
-        rr = self.read(preview.channel_url(username), note=f"channel {username} on add")
+        rr = self.read(
+            preview.channel_url(username), note=f"channel {username} on add", expect=username
+        )
         if rr.page is not None:
             self._ingest(rr.page, rr.capture_id, now, username, None, self._terms(None))
         self._note_channel_error(username, rr.error, now)
@@ -287,7 +333,7 @@ class TelegramCollector:
         """Insert or refresh a post and add a views row. Returns new, seen or edited."""
         self._ensure_channel(m.channel, seen_at)
         existing = self.conn.execute(
-            "SELECT text FROM telegram_posts WHERE ref = ?", (m.ref,)
+            "SELECT text, links_json, media_json FROM telegram_posts WHERE ref = ?", (m.ref,)
         ).fetchone()
         media_json = json.dumps(m.media, ensure_ascii=False) if m.media else None
         links_json = json.dumps(m.links, ensure_ascii=False) if m.links else None
@@ -320,12 +366,38 @@ class TelegramCollector:
                 ),
             )
         else:
-            if existing["text"] != m.text:
+            old_links = json.loads(existing["links_json"]) if existing["links_json"] else []
+            old_media = json.loads(existing["media_json"]) if existing["media_json"] else {}
+            what = [
+                name
+                for name, changed in (
+                    ("text", existing["text"] != m.text),
+                    ("links", preview.link_signature(old_links) != preview.link_signature(m.links)),
+                    (
+                        "media",
+                        preview.media_signature(old_media) != preview.media_signature(m.media),
+                    ),
+                )
+                if changed
+            ]
+            if what:
                 status = "edited"
                 self.conn.execute(
-                    "INSERT INTO telegram_post_edits(ref, seen_at, old_text, new_text, capture_id) "
-                    "VALUES (?,?,?,?,?)",
-                    (m.ref, seen_at, existing["text"], m.text, capture_id),
+                    """INSERT INTO telegram_post_edits(ref, seen_at, old_text, new_text,
+                           capture_id, what, old_links_json, new_links_json, old_media_json,
+                           new_media_json) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        m.ref,
+                        seen_at,
+                        existing["text"],
+                        m.text,
+                        capture_id,
+                        ", ".join(what),
+                        existing["links_json"],
+                        links_json,
+                        existing["media_json"],
+                        media_json,
+                    ),
                 )
             self.conn.execute(
                 """UPDATE telegram_posts SET posted_at = COALESCE(?, posted_at), text = ?,
@@ -380,6 +452,12 @@ class TelegramCollector:
             if m.service or m.channel != username:
                 continue
             if since is not None and m.posted_at is not None and m.posted_at < since:
+                # outside the window, but on the page: it is shown, whatever was noted
+                self.conn.execute(
+                    "UPDATE telegram_posts SET last_seen_at = ?, missing_since = NULL "
+                    "WHERE ref = ? AND missing_since IS NOT NULL",
+                    (seen_at, m.ref),
+                )
                 continue
             status = self._store_message(m, capture_id, seen_at)
             stored.append(m)
@@ -415,16 +493,18 @@ class TelegramCollector:
         seen_at = iso_z(now)
         since = iso_z(now - timedelta(seconds=since_seconds))
         terms = self._terms(None)
-        for channel in self._channels(set_name):
-            username = channel["username"]
+        # a channel watched in several sets is still one channel to read
+        for username in dict.fromkeys(c["username"] for c in self._channels(set_name)):
             seen_refs: set[str] = set()
-            lowest = highest = None
+            lowest = None
             error = None
             before: int | None = None
             for page_no in range(1, MAX_PAGES + 1):
                 rr = self.read(
                     preview.channel_url(username, before=before),
                     note=f"channel {username} page {page_no}",
+                    expect=username,
+                    first=before is None,
                 )
                 summary.requests += 1
                 if rr.page is None:
@@ -434,7 +514,6 @@ class TelegramCollector:
                 for m in posts:
                     seen_refs.add(m.ref)
                     lowest = m.post_id if lowest is None else min(lowest, m.post_id)
-                    highest = m.post_id if highest is None else max(highest, m.post_id)
                 self._ingest(rr.page, rr.capture_id, seen_at, username, since, terms, summary)
                 self.conn.commit()
                 if not posts:
@@ -451,20 +530,20 @@ class TelegramCollector:
                 self.conn.commit()
                 continue
             summary.channels_pulled += 1
-            if lowest is not None and highest is not None:
-                summary.missing_posts += self._mark_missing(
-                    username, lowest, highest, seen_refs, seen_at
-                )
+            if lowest is not None:
+                summary.missing_posts += self._mark_missing(username, lowest, seen_refs, seen_at)
             self.conn.commit()
         return summary
 
-    def _mark_missing(
-        self, username: str, lowest: int, highest: int, seen: set[str], seen_at: str
-    ) -> int:
+    def _mark_missing(self, username: str, lowest: int, seen: set[str], seen_at: str) -> int:
+        """Mark stored posts the pages no longer show. The pages run from the newest
+        post down to `lowest` without a gap, so every stored post from `lowest` upward
+        should have been on them: including the newest ones, whose removal leaves no
+        higher id behind to bracket them."""
         rows = self.conn.execute(
-            "SELECT ref FROM telegram_posts WHERE channel = ? AND post_id BETWEEN ? AND ? "
+            "SELECT ref FROM telegram_posts WHERE channel = ? AND post_id >= ? "
             "AND missing_since IS NULL",
-            (username, lowest, highest),
+            (username, lowest),
         ).fetchall()
         n = 0
         for r in rows:
@@ -491,7 +570,7 @@ class TelegramCollector:
         seen_at = iso_z(self.now())
         terms = [t for t in self._terms(None) if t["query"] == query]
         before: int | None = None
-        for page_no in range(1, max(1, pages) + 1):
+        for page_no in range(1, min(MAX_PAGES, max(1, pages)) + 1):
             rr = self.read(
                 preview.channel_url(username, q=query, before=before),
                 note=f"search {username} {query!r} page {page_no}",
@@ -500,12 +579,14 @@ class TelegramCollector:
             if rr.page is None:
                 summary.errors.append(f"{username}: {rr.error}")
                 self._note_channel_error(username, rr.error, seen_at)
+                self.conn.commit()
                 break
             before_count = self.conn.execute("SELECT COUNT(*) FROM telegram_posts").fetchone()[0]
             stored = self._ingest(rr.page, rr.capture_id, seen_at, username, None, terms)
             after_count = self.conn.execute("SELECT COUNT(*) FROM telegram_posts").fetchone()[0]
             summary.posts_seen += len(stored)
             summary.new_posts += after_count - before_count
+            self.conn.commit()  # nothing stays open while the next page is fetched
             if not stored or rr.page.before is None:
                 break
             before = rr.page.before
@@ -555,6 +636,7 @@ class TelegramCollector:
         since_seconds: int | None = None,
         channel: str | None = None,
         limit: int = 200,
+        ref: str | None = None,
     ) -> list[sqlite3.Row]:
         """Posts newest first, each with its latest views, channel title and matched terms.
 
@@ -566,7 +648,8 @@ class TelegramCollector:
                    (SELECT group_concat(query, char(10)) FROM (
                         SELECT t.query FROM telegram_matches m
                         JOIN telegram_watch_terms t ON t.id = m.term_id
-                        WHERE m.ref = p.ref {term_set} ORDER BY t.id)) AS terms,
+                        WHERE m.ref = p.ref {term_set}
+                        GROUP BY t.query ORDER BY MIN(t.id))) AS terms,
                    (SELECT COUNT(*) FROM telegram_post_edits e WHERE e.ref = p.ref) AS edits
             FROM telegram_posts p
             LEFT JOIN telegram_channels c ON c.username = p.channel
@@ -587,12 +670,11 @@ class TelegramCollector:
         if channel:
             sql += " AND p.channel = ?"
             args.append(preview.normalise_username(channel))
+        if ref:
+            sql += " AND p.ref = ?"
+            args.append(ref)
         if set_name is not None:
-            sql += """ AND (p.channel IN (SELECT username FROM telegram_watch_channels
-                                          WHERE set_name = ?)
-                        OR EXISTS (SELECT 1 FROM telegram_matches m
-                                   JOIN telegram_watch_terms t ON t.id = m.term_id
-                                   WHERE m.ref = p.ref AND t.set_name = ?))"""
+            sql += f" AND {_IN_SET}"
             args += [set_name, set_name]
         sql += " ORDER BY p.posted_at DESC, p.post_id DESC LIMIT ?"
         args.append(limit)
@@ -626,26 +708,21 @@ class TelegramCollector:
             sql += " AND e.seen_at >= ?"
             args.append(iso_z(self.now() - timedelta(seconds=since_seconds)))
         if set_name is not None:
-            sql += (
-                " AND p.channel IN (SELECT username FROM telegram_watch_channels "
-                "WHERE set_name = ?)"
-            )
-            args.append(set_name)
+            sql += f" AND {_IN_SET}"
+            args += [set_name, set_name]
         sql += " ORDER BY e.seen_at DESC, e.id DESC"
         return self.conn.execute(sql, args).fetchall()
 
     def missing(self, since_seconds: int | None = None, set_name: str | None = None) -> list:
-        sql = "SELECT * FROM telegram_posts WHERE missing_since IS NOT NULL"
+        sql = "SELECT p.* FROM telegram_posts p WHERE p.missing_since IS NOT NULL"
         args: list[object] = []
         if since_seconds is not None:
-            sql += " AND missing_since >= ?"
+            sql += " AND p.missing_since >= ?"
             args.append(iso_z(self.now() - timedelta(seconds=since_seconds)))
         if set_name is not None:
-            sql += (
-                " AND channel IN (SELECT username FROM telegram_watch_channels WHERE set_name = ?)"
-            )
-            args.append(set_name)
-        sql += " ORDER BY missing_since DESC, post_id DESC"
+            sql += f" AND {_IN_SET}"
+            args += [set_name, set_name]
+        sql += " ORDER BY p.missing_since DESC, p.post_id DESC"
         return self.conn.execute(sql, args).fetchall()
 
     def movers(self, rows: list[sqlite3.Row]) -> list[dict]:
@@ -721,7 +798,12 @@ class TelegramCollector:
         start = end - timedelta(seconds=since_seconds)
         names = [set_name] if set_name is not None else self.sets()
         sections: list[str] = []
-        n_posts = n_matched = n_edits = n_missing = n_movers = 0
+        # a post in two sets is one post: the header counts each thing once
+        seen_posts: set[str] = set()
+        seen_matched: set[str] = set()
+        seen_edits: set[int] = set()
+        seen_missing: set[str] = set()
+        seen_movers: set[str] = set()
         for name in names:
             channels = self._channels(name)
             terms = self._terms(name)
@@ -730,11 +812,11 @@ class TelegramCollector:
             edits = self.edits(since_seconds, name)
             missing = self.missing(since_seconds, name)
             subs = {c["username"]: self.subscriber_change(c["username"]) for c in channels}
-            n_posts += len(rows)
-            n_matched += sum(1 for r in rows if r["terms"])
-            n_edits += len(edits)
-            n_missing += len(missing)
-            n_movers += len(movers)
+            seen_posts |= {r["ref"] for r in rows}
+            seen_matched |= {r["ref"] for r in rows if r["terms"]}
+            seen_edits |= {e["id"] for e in edits}
+            seen_missing |= {m["ref"] for m in missing}
+            seen_movers |= {m["ref"] for m in movers}
             sections.append(
                 digest.render_set(
                     name, channels, terms, rows, movers, edits, missing, subs, start, end
@@ -752,11 +834,11 @@ class TelegramCollector:
         }
         counts = {
             "sets": len(names),
-            "posts in window": n_posts,
-            "posts matching a term": n_matched,
-            "edited posts": n_edits,
-            "posts no longer shown": n_missing,
-            "movers": n_movers,
+            "posts in window": len(seen_posts),
+            "posts matching a term": len(seen_matched),
+            "edited posts": len(seen_edits),
+            "posts no longer shown": len(seen_missing),
+            "movers": len(seen_movers),
         }
         return "\n".join(sections), params, counts
 

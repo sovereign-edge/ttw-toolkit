@@ -29,6 +29,9 @@ from ttw_domain import TOOL, opsec
 from ttw_domain import sources as S
 
 MIGRATIONS = Path(__file__).parent / "migrations"
+_IN_LABEL = (
+    "EXISTS (SELECT 1 FROM domain_labels l WHERE l.domain = d.domain AND l.label = ?)"
+)
 RDAP_HEADERS = {"Accept": "application/rdap+json"}
 DOH_HEADERS = {"accept": "application/dns-json"}
 SHARED_KINDS = ("ip", "network", "org", "asn", "nameserver", "registrar", "mx", "cname")
@@ -144,6 +147,8 @@ class DomainIntel:
                 body = result.body.decode("utf-8", "replace")
                 data = body if text else json.loads(body)
                 summary = parse(data)
+            except S.LookupFailed as exc:
+                error = str(exc)
             except (ValueError, TypeError, AttributeError, KeyError) as exc:
                 error = f"unparseable response: {type(exc).__name__}: {exc}"
         elif result.blocked:
@@ -162,16 +167,26 @@ class DomainIntel:
     # watchlist ------------------------------------------------------------------------------
 
     def add(self, text: str, label: str | None = None) -> sqlite3.Row:
-        """Add a domain (bare name or URL, reduced to its registrable domain). Idempotent;
-        a label given for a known domain replaces its label."""
+        """Add a domain (bare name or URL, reduced to its registrable domain). Idempotent.
+        A label attaches the domain to that label as well as any it already has, so an
+        outlet that appears in two cases is in both."""
         domain = S.normalise_domain(text)
+        now = iso_z(self.now())
         self.conn.execute(
             "INSERT OR IGNORE INTO domain_domains(domain, label, added_at) VALUES (?,?,?)",
-            (domain, label, iso_z(self.now())),
+            (domain, label, now),
         )
-        if label is not None:
+        if label:
             self.conn.execute(
-                "UPDATE domain_domains SET label = ? WHERE domain = ?", (label, domain)
+                "INSERT OR IGNORE INTO domain_labels(domain, label, added_at) VALUES (?,?,?)",
+                (domain, label, now),
+            )
+            self.conn.execute(
+                """UPDATE domain_domains SET label =
+                     (SELECT group_concat(label, ', ') FROM
+                        (SELECT label FROM domain_labels WHERE domain = ? ORDER BY label))
+                   WHERE domain = ?""",
+                (domain, domain),
             )
         self.conn.commit()
         return self.conn.execute(
@@ -186,15 +201,13 @@ class DomainIntel:
             except ValueError:
                 out.skipped.append(url)
                 continue
+            if domain in out.already or domain in out.added:
+                continue
             existing = self.conn.execute(
                 "SELECT 1 FROM domain_domains WHERE domain = ?", (domain,)
             ).fetchone()
-            if existing is not None:
-                if domain not in out.already and domain not in out.added:
-                    out.already.append(domain)
-                continue
-            self.add(domain, label)
-            out.added.append(domain)
+            self.add(domain, label)  # a known domain still joins this label
+            (out.already if existing is not None else out.added).append(domain)
         return out
 
     def _has_table(self, name: str) -> bool:
@@ -250,15 +263,17 @@ class DomainIntel:
         return self.add_many(urls, f"story:{slug}")
 
     def remove(self, text: str) -> bool:
-        domain = S.normalise_domain(text, reduce=False)
+        domain = S.normalise_domain(text)
         cur = self.conn.execute("DELETE FROM domain_domains WHERE domain = ?", (domain,))
+        self.conn.execute("DELETE FROM domain_labels WHERE domain = ?", (domain,))
         self.conn.commit()
         return cur.rowcount == 1
 
     def domains(self, label: str | None = None) -> list[sqlite3.Row]:
         sql = """SELECT d.*,
                    (SELECT COUNT(*) FROM domain_runs r WHERE r.domain = d.domain) AS lookups,
-                   (SELECT COUNT(*) FROM domain_changes c WHERE c.domain = d.domain) AS changes,
+                   (SELECT COUNT(*) FROM domain_changes c WHERE c.domain = d.domain
+                      AND c.field != ?) AS changes,
                    (SELECT summary_json FROM domain_runs r WHERE r.domain = d.domain
                       AND r.source = 'rdap' AND r.status = 'ok'
                       ORDER BY ran_at DESC, id DESC LIMIT 1) AS rdap_json,
@@ -268,9 +283,9 @@ class DomainIntel:
                    (SELECT COUNT(*) FROM domain_runs r WHERE r.domain = d.domain
                       AND r.status != 'ok' AND r.ran_at = d.last_run_at) AS last_errors
                  FROM domain_domains d"""
-        args: list[object] = []
+        args: list[object] = [S.ROTATION_FIELD]
         if label is not None:
-            sql += " WHERE d.label = ?"
+            sql += f" WHERE {_IN_LABEL}"
             args.append(label)
         sql += " ORDER BY d.label, d.domain"
         return self.conn.execute(sql, args).fetchall()
@@ -279,7 +294,7 @@ class DomainIntel:
         return [
             r[0]
             for r in self.conn.execute(
-                "SELECT DISTINCT label FROM domain_domains WHERE label IS NOT NULL ORDER BY 1"
+"SELECT DISTINCT label FROM domain_labels ORDER BY 1"
             )
         ]
 
@@ -311,6 +326,7 @@ class DomainIntel:
         summary.lookups += 1
         if lk.summary is None:
             summary.errors.append(f"{domain} {source} {target}: {lk.error}")
+            self.conn.commit()
             return run_id
         if previous is not None:
             for field_name, old, new in S.diff_summaries(
@@ -322,7 +338,50 @@ class DomainIntel:
                     (domain, source, target, field_name, old, new, ran_at, run_id),
                 )
                 summary.changes += 1
+        # committed before the next request goes out: a lookup can wait a long time on
+        # the network, and an open write would lock every other process out meanwhile
+        self.conn.commit()
         return run_id
+
+    def _network_keys(self, domain: str) -> set[str] | None:
+        """Who hosts the domain's current addresses, from the latest good lookups: one
+        name per network. None when any current address has no network on record, so a
+        comparison would be a guess."""
+        latest = self._latest(domain)
+        current = _current_addresses(
+            {
+                t: json.loads(latest[("dns", t)]["summary_json"])
+                for t in ("A", "AAAA")
+                if ("dns", t) in latest
+            }
+        )
+        keys: set[str] = set()
+        for ip in current:
+            row = latest.get(("ip", ip))
+            if row is None:
+                return None
+            s = json.loads(row["summary_json"])
+            key = s.get("org") or s.get("network") or s.get("handle")
+            if not key:
+                return None
+            keys.add(str(key))
+        return keys or None
+
+    def _mark_rotation(self, domain: str, run_ids: list[int], before: set[str] | None) -> int:
+        """Address changes of this run that stayed inside the same networks are pool
+        rotation (a CDN handing out other addresses), not a hosting move: relabelled so
+        they stay on record without counting as a change. Returns how many."""
+        after = self._network_keys(domain)
+        if before is None or after is None or before != after or not run_ids:
+            return 0
+        marks = ",".join("?" for _ in run_ids)
+        cur = self.conn.execute(
+            f"UPDATE domain_changes SET field = ? WHERE domain = ? AND field = 'records' "
+            f"AND run_id IN ({marks})",
+            (S.ROTATION_FIELD, domain, *run_ids),
+        )
+        self.conn.commit()
+        return cur.rowcount
 
     def run(
         self,
@@ -339,7 +398,7 @@ class DomainIntel:
         """
         summary = RunSummary()
         if domains:
-            selected = [S.normalise_domain(d, reduce=False) for d in domains]
+            selected = list(dict.fromkeys(S.normalise_domain(d) for d in domains))
             for d in selected:
                 if (
                     self.conn.execute(
@@ -353,11 +412,13 @@ class DomainIntel:
         ip_cache: dict[str, Lookup] = {}
         for domain in selected:
             ran_at = iso_z(self.now())
+            hosted_by = self._network_keys(domain)
             lk = self.get(
                 S.rdap_domain_url(domain), f"rdap {domain}", S.parse_rdap_domain, RDAP_HEADERS
             )
             self._record(domain, "rdap", domain, ran_at, lk, summary)
             addresses: list[str] = []
+            address_runs: list[int] = []
             for rtype in S.DNS_TYPES:
                 lk = self.get(
                     S.doh_url(domain, rtype),
@@ -365,9 +426,11 @@ class DomainIntel:
                     lambda data, t=rtype: S.parse_doh(data, t),
                     DOH_HEADERS,
                 )
-                self._record(domain, "dns", rtype, ran_at, lk, summary)
-                if rtype in ("A", "AAAA") and lk.summary:
-                    addresses += lk.summary["records"]
+                run_id = self._record(domain, "dns", rtype, ran_at, lk, summary)
+                if rtype in ("A", "AAAA"):
+                    address_runs.append(run_id)
+                    if lk.summary:
+                        addresses += lk.summary["records"]
             lk = self.get(
                 S.doh_url("www." + domain, "CNAME"),
                 f"dns CNAME www.{domain}",
@@ -381,6 +444,8 @@ class DomainIntel:
                         S.rdap_ip_url(ip), f"ip {ip}", S.parse_rdap_ip, RDAP_HEADERS
                     )
                 self._record(domain, "ip", ip, ran_at, ip_cache[ip], summary)
+            if len(addresses) <= S.RDAP_IP_MAX:
+                summary.changes -= self._mark_rotation(domain, address_runs, hosted_by)
             if ct:
                 lk = self.get(
                     S.ct_url(domain), f"ct {domain}", lambda data, d=domain: S.parse_ct(data, d)
@@ -409,7 +474,7 @@ class DomainIntel:
 
     def profile(self, text: str) -> dict:
         """Everything known about one domain from its latest successful lookups."""
-        domain = S.normalise_domain(text, reduce=False)
+        domain = S.normalise_domain(text)
         row = self.conn.execute(
             "SELECT * FROM domain_domains WHERE domain = ?", (domain,)
         ).fetchone()
@@ -423,7 +488,9 @@ class DomainIntel:
             return json.loads(r["summary_json"]) if r is not None else None
 
         errors = {
-            f"{k[0]} {k[1]}": r["error"] for k, r in latest_any.items() if r["status"] != "ok"
+            f"{k[0]} {k[1]}": r["error"]
+            for k, r in latest_any.items()
+            if r["status"] != "ok" and r["ran_at"] == row["last_run_at"]
         }
         dns = {t: summary_of(("dns", t)) for t in (*S.DNS_TYPES, "CNAME")}
         ips = {ip: summary_of(("ip", ip)) for ip in _current_addresses(dns)}
@@ -464,9 +531,9 @@ class DomainIntel:
         args: list[object] = []
         if domain is not None:
             sql += " AND c.domain = ?"
-            args.append(S.normalise_domain(domain, reduce=False))
+            args.append(S.normalise_domain(domain))
         if label is not None:
-            sql += " AND d.label = ?"
+            sql += f" AND {_IN_LABEL}"
             args.append(label)
         if since_seconds is not None:
             sql += " AND c.noticed_at >= ?"
@@ -480,7 +547,7 @@ class DomainIntel:
         latest successful lookups: addresses, networks, organisations, AS numbers,
         nameservers, registrars, mail hosts and www CNAME targets."""
         if domains:
-            selected = [S.normalise_domain(d, reduce=False) for d in domains]
+            selected = [S.normalise_domain(d) for d in domains]
         else:
             selected = [r["domain"] for r in self.domains(label)]
         index: dict[tuple[str, str], list[str]] = {}
@@ -579,7 +646,7 @@ class DomainIntel:
         self, label: str | None = None, domains: list[str] | None = None
     ) -> tuple[str, dict, dict]:
         if domains:
-            selected = [S.normalise_domain(d, reduce=False) for d in domains]
+            selected = [S.normalise_domain(d) for d in domains]
         else:
             selected = [r["domain"] for r in self.domains(label)]
         body: list[str] = []

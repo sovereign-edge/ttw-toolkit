@@ -27,9 +27,10 @@ ttw-brief history [--limit 20]   briefs written so far, newest first
 ```
 
 `--since` takes an interval (`24h`, `48h`, `7d`) or `last`. `last` starts where the
-previous written brief ended, so consecutive briefs neither overlap nor leave a gap
-however irregular the runs are. With no earlier brief it means 24 hours, and it never
-reaches back more than a week.
+previous brief written for `last` ended, so consecutive briefs neither overlap nor leave
+a gap however irregular the runs are. A brief written for a fixed interval is a one-off
+look and does not move that point. With no earlier brief `last` means 24 hours, and it
+never reaches back more than a week.
 
 The scheduled runner writes one brief a day as its final step (`daily-brief`, window
 `last`), after the collectors, the index, the manifest and the digests. Change the
@@ -54,12 +55,15 @@ Routine volume (new posts, term matches, new items) is counted, not listed as a 
 **Collection problems** are about the toolkit, not the world:
 
 - captures that were refused or failed (refusals are recorded, never worked around)
-- official sources whose last poll failed, Telegram channels with no readable preview
+- official sources whose last poll failed, new official items that could not be
+  captured (alert rules were never checked against those), Telegram channels with no
+  readable preview
 - domain lookups that failed, grouped by source
 - runner steps that failed, and runs where the opsec gate held the network steps back
 - a schedule that has been used before and has started nothing for a day
 - web app jobs that failed
-- captures stored in the window with no evidence manifest written
+- a past day whose captures are in no evidence manifest, although a later manifest
+  run could have gone back for them
 
 ### At a glance, then the detail
 
@@ -76,6 +80,12 @@ digest have all of them.
 
 ## Reading it honestly
 
+- Text quoted from pages, posts and servers is escaped in the report, so it reads as
+  the words it was. A post that contains image or link markup does not become an image
+  the report loads or a link that says one thing and points to another. (The web app's
+  report viewer does not load images at all.)
+- A page edit means the capture differs from the one just before it. Comparisons you
+  run yourself against older captures are stored too and are not signals.
 - A signal is a prompt to look, not a finding. An edit is a text difference between two
   captures; a post "no longer shown" dropped out of a public preview, which is not proof
   of deletion (see the telegram-collector notes on albums).

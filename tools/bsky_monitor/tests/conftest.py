@@ -9,7 +9,7 @@ from ttw_bsky import xrpc
 from ttw_bsky.core import BskyMonitor
 
 from ttw_core import store
-from ttw_core.testing import json_response, make_fetcher
+from ttw_core.testing import FakeSleep, json_response, make_fetcher
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 9, 23, 12, 0, 0, tzinfo=UTC)
@@ -91,6 +91,7 @@ def html_403() -> httpx.Response:
 
 def make_monitor(data_dir: Path, routes: dict, now: datetime = NOW, **kw) -> BskyMonitor:
     conn = store.connect(data_dir / "ttw.db")
+    kw.setdefault("sleep", FakeSleep())  # the edge backoff must not really wait in tests
     return BskyMonitor(
         conn=conn, fetcher=make_fetcher(routes, now=lambda: now), data_dir=data_dir, now=now, **kw
     )

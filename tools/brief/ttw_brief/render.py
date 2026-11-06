@@ -9,9 +9,15 @@ from ttw_core import report
 
 
 def cell_markdown(cell: Cell) -> str:
+    """One table cell. Text that came from a page, a post or a server is escaped: what a
+    watched party wrote must show as written, not turn into an image the reader's
+    browser fetches or a link that says one thing and points to another."""
     if isinstance(cell, Link):
-        text = cell.text.replace("[", "(").replace("]", ")")
-        return f"[{text}]({cell.url})" if cell.url else text
+        text = report.plain(cell.text)
+        url = (cell.url or "").replace(" ", "%20").replace(")", "%29").replace("<", "%3C")
+        return f"[{text}]({url})" if url.startswith(("http://", "https://")) else text
+    if isinstance(cell, str):
+        return report.plain(cell)
     return "" if cell is None else str(cell)
 
 

@@ -9,6 +9,7 @@ from ttw_trace.relevance import DEFAULT_MIN_RELEVANCE
 
 from ttw_cite import __version__
 from ttw_cite.core import DEFAULT_PROVIDERS, DISCLAIMER, CitationTracer, OriginRefused
+from ttw_core.browser import BrowserUnavailable
 
 
 @click.group()
@@ -144,7 +145,7 @@ def capture(tracer: CitationTracer, slug: str, limit: int | None, browser: bool)
     """Capture every found candidate through the archiver. Safe to interrupt and rerun."""
     try:
         s = tracer.capture(slug, limit=limit, browser=browser)
-    except LookupError as exc:
+    except (LookupError, BrowserUnavailable) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(
         f"captured {s.captured}, refused {s.refused}, errors {s.errors}, skipped {s.skipped}"
