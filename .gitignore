@@ -8,8 +8,8 @@ dist/
 build/
 *.egg-info/
 
-# Evidence store: raw bytes and the database stay on the operator's machine.
-# Reports are committed so a recorded run is part of the repo.
+# Evidence store: raw bytes, the database and the reports stay on the operator's machine.
+data/reports/
 data/ttw.db
 data/ttw.db-journal
 data/ttw.db-wal

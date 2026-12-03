@@ -21,7 +21,7 @@ ttw-toolkit/
   tools/app/                local web app over all of the above (ttw-app)
   tools/mcp/                MCP server for the Claude desktop app (ttw-mcp)
   tests/               ttw_core tests and fixtures (offline only)
-  data/                evidence store (raw, text, db are gitignored; reports are committed)
+  data/                evidence store (stays on the operator's machine: all of it is gitignored)
 ```
 
 ## Install
@@ -90,6 +90,8 @@ server described in [tools/mcp](tools/mcp/README.md); it runs locally over stdio
   to the page's own domain.
 - Idempotent commands, resumable jobs, human-readable Markdown reports under
   `data/reports/<tool>/`, machine output in SQLite.
+- Reports are not part of this repository. The tool READMEs describe recorded runs and
+  name their report files; those files live in the operator's `data/reports/` only.
 - Tests run offline against fixtures. No test touches the network.
 
 ## Development
