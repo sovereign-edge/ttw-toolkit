@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from ttw_archiver.core import Archiver
 
 from ttw_core import paths, report, store
-from ttw_core.fetch import Fetcher, FetchResult, RateLimiter
+from ttw_core.fetch import Fetcher, FetchResult, SharedRateLimiter
 from ttw_core.timeutil import iso_z, utcnow
 from ttw_trace import TOOL
 from ttw_trace.claims import Claim, analyse, extract_claims
@@ -139,7 +139,7 @@ def _url_key(url: str) -> str:
 
 
 def default_fetcher() -> Fetcher:
-    return Fetcher(limiter=RateLimiter(host_intervals={GDELT_HOST: GDELT_INTERVAL}))
+    return Fetcher(limiter=SharedRateLimiter(host_intervals={GDELT_HOST: GDELT_INTERVAL}))
 
 
 class Tracer:

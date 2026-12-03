@@ -29,6 +29,7 @@ NAMES_MAX = 3
 EXCERPT_LEAD = 30
 GATE_STEP = "opsec-gate"
 HELD_BACK = "held back by the opsec gate"
+OFFLINE_SKIP = "skipped: TTW_OFFLINE is set"
 ROTATION_PREFIX = "records (rotation"
 # A schedule that has been used before and has started nothing for this long is flagged.
 SILENT_AFTER = 86400
@@ -859,6 +860,17 @@ def collection(conn: sqlite3.Connection, w: Window) -> Section | None:
             s.problems.append(
                 f"{plural(len(steps), 'runner step')} failed: "
                 + names([f"{f['step']} ({short(f['error'] or f['result'], 80)})" for f in steps])
+            )
+        offline_runs = _n(
+            conn,
+            f"""SELECT COUNT(DISTINCT run_id) FROM runner_step_runs
+                WHERE status = 'skipped' AND result LIKE ? AND {_in("started_at")}""",
+            (OFFLINE_SKIP + "%", *w.args),
+        )
+        if offline_runs:
+            s.problems.append(
+                f"TTW_OFFLINE was set: {plural(offline_runs, 'run')} skipped every network "
+                "step, so nothing was collected by them"
             )
         last = conn.execute(
             "SELECT started_at FROM runner_runs ORDER BY id DESC LIMIT 1"

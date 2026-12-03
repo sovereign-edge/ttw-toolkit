@@ -10,7 +10,8 @@
 <tr><th>Raw evidence files</th><td class="mono">{{ raw_count }} files, {{ raw_size }}</td></tr>
 <tr><th>User agent</th><td class="mono">{{ user_agent }}</td></tr>
 <tr><th>Headless browser</th><td>{{ browser }}<br><span class="muted">Browser captures store the rendered DOM and a full-page screenshot under the same robots.txt and rate-limit rules; they load the page's scripts and third-party resources. TTW_BROWSER_DISABLED=1 turns them off, TTW_BROWSER_BLOCK_THIRD_PARTY=1 confines requests to the page's own domain.</span></td></tr>
-<tr><th>Default rate limit</th><td>one request per {{ rate }} seconds per host</td></tr>
+<tr><th>Network</th><td>{% if offline %}<span class="tag warn">offline</span> TTW_OFFLINE is set: no request leaves this machine{% else %}<span class="tag ok">online</span> TTW_OFFLINE=1 stops every request to any site but this machine{% endif %}</td></tr>
+<tr><th>Default rate limit</th><td>one request per {{ rate }} seconds per host, shared by every process on this data directory (the app, scheduled runs, the connector){% if limiter_note %}<br><span class="muted">{{ limiter_note }}</span>{% endif %}</td></tr>
 <tr><th>Time</th><td class="mono">{{ time_label }}</td></tr>
 </table>
 </div>

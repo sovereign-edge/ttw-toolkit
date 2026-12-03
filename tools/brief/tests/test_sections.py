@@ -347,3 +347,18 @@ def test_a_days_captures_must_be_in_a_manifest_written_after_them(conn, data_dir
     manifest("2026-11-03", "2026-11-04T09:00:01Z")  # the run went back for it
     conn.commit()
     assert problems() == []
+
+
+def test_runs_skipped_for_ttw_offline_are_a_problem(conn, data_dir):
+    conn.execute("INSERT INTO runner_runs(id, trigger, started_at, finished_at) VALUES (1, 'schedule', ?, ?)", (IN, IN))
+    conn.executemany(
+        "INSERT INTO runner_step_runs(run_id, step, started_at, finished_at, status, result) VALUES (1, ?, ?, ?, 'skipped', ?)",
+        [("telegram-pull", IN, IN, "skipped: TTW_OFFLINE is set; network steps stay due"),
+         ("bsky-pull", IN, IN, "skipped: TTW_OFFLINE is set; network steps stay due")],
+    )
+    conn.commit()
+    health = Brief(conn=conn, data_dir=data_dir, now=NOW).collect("24h").section("collection")
+    assert health.problems == [
+        "TTW_OFFLINE was set: 1 run skipped every network step, so nothing was collected by them"
+    ]
+    assert health.counts["gate holds"] == 0

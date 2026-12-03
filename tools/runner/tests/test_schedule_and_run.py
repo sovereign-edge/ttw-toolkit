@@ -220,3 +220,23 @@ def test_an_hourly_step_runs_every_hour_on_a_half_hour_tick(data_dir, calls):
     row = make_runner(data_dir, calls, now=NOW + timedelta(hours=6, minutes=10)).steps()[0]
     assert row["anchor_at"] == "2026-11-05T15:00:07Z" and row["next_due"] == "2026-11-05T16:00:07Z"
     assert not row["due"]
+
+
+def test_offline_skips_the_network_steps_and_the_check(data_dir, calls):
+    """A runner on the real network with TTW_OFFLINE set (every test run sets it): the
+    network steps are skipped and stay due, the opsec check is not run, and the local
+    steps run as usual."""
+    seen = []
+    r = make_runner(data_dir, calls, fetcher=None, gate=gate_returning("pass", seen))
+    assert r.offline()
+    result = r.run(trigger="schedule")
+    assert seen == [] and GATE_STEP not in [s.step for s in result.steps]
+    assert [c[0] for c in calls] == ["local-c", "local-skip"]
+    skipped = [s for s in result.steps if s.step in ("net-a", "net-b")]
+    assert all(s.status == "skipped" and s.result == "skipped: TTW_OFFLINE is set; network steps stay due" for s in skipped)
+    assert result.offline_skipped == 2 and result.held_back == 0 and result.needs_attention
+    assert r.due() == ["net-a", "net-b"]
+
+
+def test_offline_does_not_touch_a_runner_whose_fetcher_cannot_reach_the_network(runner):
+    assert not runner.offline()  # the fixture's fetcher answers from a table

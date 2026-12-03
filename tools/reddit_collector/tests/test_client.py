@@ -176,7 +176,15 @@ def test_praw_client_builds_with_counting_requestor(monkeypatch):
     assert "praw client" in built.describe() and "cap 7" in built.describe()
     requestor = built.reddit._core.requestor
     assert type(requestor).__name__ == "CountingRequestor"
-    # the requestor increments the shared counter before delegating to prawcore
+    # offline (every test run is): refused before the cap is even counted
+    from ttw_core.offline import Offline
+
+    with pytest.raises(Offline, match="no request to reddit.com"):
+        requestor.request("GET", "https://example.invalid/")
+    assert built.counter.count == 0
+    # the requestor increments the shared counter before delegating to prawcore; at the
+    # cap it refuses before any request, so this stays off the network even online
+    monkeypatch.delenv("TTW_OFFLINE")
     built.counter.count = 7
     with pytest.raises(RequestCapReached):
         requestor.request("GET", "https://example.invalid/")

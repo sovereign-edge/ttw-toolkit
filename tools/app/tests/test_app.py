@@ -311,3 +311,15 @@ def test_the_dashboard_opens_even_when_the_brief_cannot(client, monkeypatch):
     monkeypatch.setattr(Brief, "collect", broken)
     r = client.get("/")
     assert r.status_code == 200 and "captures, all tools" in r.text and "signals, last 24h" not in r.text
+
+
+def test_every_page_says_when_the_toolkit_is_offline(client, monkeypatch):
+    # every test run is offline
+    page = client.get("/").text
+    assert "Offline: TTW_OFFLINE is set" in page
+    assert "TTW_OFFLINE is set: a run skips every network step" in client.get("/runner").text
+    settings = client.get("/settings").text
+    assert "offline</span> TTW_OFFLINE is set" in settings and "shared by every process" in settings
+    monkeypatch.delenv("TTW_OFFLINE")
+    assert "Offline: TTW_OFFLINE is set" not in client.get("/").text
+    assert "online</span>" in client.get("/settings").text

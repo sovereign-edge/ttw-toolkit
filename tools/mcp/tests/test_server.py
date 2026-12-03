@@ -133,3 +133,11 @@ def test_the_connector_reads_the_repo_env_before_serving(monkeypatch):
     monkeypatch.setattr(server, "build_server", lambda: Stub())
     server.main()
     assert seen == ["env", "stdio"]
+
+
+def test_status_and_schedule_say_when_offline(data_dir, monkeypatch):
+    assert "Network: OFFLINE (TTW_OFFLINE is set)" in tools.toolkit_status()
+    assert "TTW_OFFLINE is set: runs skip the network steps" in tools.runner_steps()
+    monkeypatch.delenv("TTW_OFFLINE")
+    assert "Network: online" in tools.toolkit_status()
+    assert "TTW_OFFLINE is set" not in tools.runner_steps()

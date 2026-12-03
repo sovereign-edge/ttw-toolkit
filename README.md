@@ -71,6 +71,17 @@ server described in [tools/mcp](tools/mcp/README.md); it runs locally over stdio
 - Per-host rate limit of one request every two seconds by default, a plain user agent
   (`ttw-toolkit/<version> (research; contact via repo)`), and robots.txt is honoured.
   Sites that refuse automated access are recorded as refusals, not retried aggressively.
+  The rate limit is kept in small per-host files under `data/locks/hosts`, so it holds
+  across processes: a job started in the web app, a scheduled run and the connector
+  together still send at most one request per interval to a host. (The Reddit client
+  keeps its own pace through praw and is not part of this.)
+- `TTW_OFFLINE=1` (in the environment or `.env`) is a kill switch: nothing the toolkit
+  owns sends a request to any host but this machine. A command that would contact a site
+  stops with an explanation and records nothing, the web app says so on every page,
+  scheduled runs skip their network steps (they stay due), and the daily brief reports
+  those runs. Loopback addresses stay allowed. Every test run sets it, so a test or a
+  snippet that reaches for the real network fails instead of reaching a site; set it
+  yourself when running code you are not sure about.
 - A browser capture is a second kind of capture, not a way around a refusal: it runs
   under the same robots.txt and rate-limit rules, the browser's user agent carries the
   toolkit token, a 403 stays a refusal, and nothing renders a refused URL on its own.

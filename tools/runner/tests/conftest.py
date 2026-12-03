@@ -10,6 +10,7 @@ from ttw_runner.core import Runner
 from ttw_runner.steps import DAY, HOUR, Skip, Step
 
 from ttw_core import store
+from ttw_core.testing import make_fetcher
 
 NOW = datetime(2026, 11, 5, 9, 0, 0, tzinfo=UTC)
 
@@ -62,6 +63,9 @@ def data_dir(tmp_path, monkeypatch) -> Path:
 def make_runner(data_dir: Path, calls: list | None = None, now: datetime = NOW, **kw) -> Runner:
     conn = store.connect(data_dir / "ttw.db")
     kw.setdefault("registry", fake_registry(calls if calls is not None else []))
+    # a fetcher with its own transport: the runner then knows nothing it runs can reach
+    # the network, and TTW_OFFLINE (set for every test run) does not hold steps back
+    kw.setdefault("fetcher", make_fetcher({}, now=lambda: now))
     kw.setdefault("gate", gate_returning("pass"))
     kw.setdefault("env", {})
     return Runner(conn=conn, data_dir=data_dir, now=now, **kw)

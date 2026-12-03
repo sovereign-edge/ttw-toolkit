@@ -51,7 +51,7 @@ from ttw_cite.providers.local import LocalProvider
 from ttw_cite.providers.outlinks import extract_outlinks
 from ttw_cite.urls import bare_key, domain_of, is_social, normalise, same_page
 from ttw_core import paths, report, store
-from ttw_core.fetch import Fetcher, FetchResult, RateLimiter
+from ttw_core.fetch import Fetcher, FetchResult, SharedRateLimiter
 from ttw_core.timeutil import iso_z, utcnow
 from ttw_core.timeutil import normalise as norm_time
 
@@ -144,7 +144,7 @@ class GroupSummary:
 
 
 def default_fetcher() -> Fetcher:
-    return Fetcher(limiter=RateLimiter(host_intervals={GDELT_HOST: GDELT_INTERVAL}))
+    return Fetcher(limiter=SharedRateLimiter(host_intervals={GDELT_HOST: GDELT_INTERVAL}))
 
 
 def extract_headline(raw_html: bytes | str | None, text: str) -> str | None:

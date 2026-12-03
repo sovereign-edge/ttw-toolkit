@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 from ttw_core import USER_AGENT
 from ttw_core.fetch import Fetcher, _reason_for, default_fetcher
+from ttw_core.offline import Offline, is_local_url, offline
 from ttw_core.store import sha256_hex
 from ttw_core.timeutil import iso_z, utcnow
 
@@ -72,6 +73,7 @@ class RenderOptions:
     viewport: tuple[int, int] = VIEWPORT
     channel: str | None = None
     block_third_party: bool = False
+    offline: bool = False  # TTW_OFFLINE: abort every request off this machine
 
 
 @dataclass
@@ -269,6 +271,8 @@ class BrowserFetcher:
             return Availability(False, None, "disabled by TTW_BROWSER_DISABLED")
         if self._engine is not None:
             return Availability(True, self.channel, "injected engine")
+        if offline():
+            return Availability(False, None, "TTW_OFFLINE is set (only loopback renders)")
         return availability()
 
     def require(self) -> None:
@@ -287,13 +291,16 @@ class BrowserFetcher:
             screenshot=self.screenshot if screenshot is None else screenshot,
             channel=self.channel or resolve_channel(),
             block_third_party=self.block_third_party,
+            offline=offline(),
         )
 
     def render(
         self, url: str, *, check_robots: bool = True, screenshot: bool | None = None
     ) -> RenderResult:
-        """Render url. Never raises: a disabled browser, a robots disallow, an engine
-        failure and a site refusal each come back as a RenderResult that says so."""
+        """Render url. A disabled browser, a robots disallow, an engine failure and a site
+        refusal each come back as a RenderResult that says so. The one exception is
+        TTW_OFFLINE: a remote address raises Offline and nothing is recorded, because
+        nothing was attempted."""
         captured_at = iso_z(self._now())
         empty = dict(
             requested_url=url,
@@ -318,6 +325,8 @@ class BrowserFetcher:
                 error="browser captures disabled by TTW_BROWSER_DISABLED",
                 unavailable=True,
             )
+        if self._engine is None and offline() and not is_local_url(url):
+            raise Offline(urlsplit(url).netloc or url)
         if check_robots and not self.fetcher.robots_allows(url):
             return RenderResult(
                 **empty, refused=True, reason="robots.txt disallows automated fetch of this URL"
@@ -399,6 +408,16 @@ def playwright_engine(url: str, opts: RenderOptions) -> RawRender:
                         route.continue_()
                         if any(same_site(route.request.url, site) for site in own_sites)
                         else route.abort()
+                    ),
+                )
+            if opts.offline:
+                # Registered last, so it is asked first: nothing the page requests leaves
+                # this machine, whatever it embeds. Local requests fall through to the
+                # third-party rule, if there is one.
+                context.route(
+                    "**/*",
+                    lambda route: (
+                        route.fallback() if is_local_url(route.request.url) else route.abort()
                     ),
                 )
             page = context.new_page()

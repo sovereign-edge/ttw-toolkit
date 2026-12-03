@@ -37,6 +37,8 @@ def main(ctx: click.Context) -> None:
 def steps(runner: Runner) -> None:
     """List the steps in run order with interval, state and last outcome."""
     click.echo(f"opsec gate: {runner.gate()}")
+    if runner.offline():
+        click.echo("TTW_OFFLINE is set: runs skip the network steps (they stay due) and the check")
     for s in runner.steps():
         state = "on " if s["enabled"] else "off"
         flag = "due" if s["due"] else "   "

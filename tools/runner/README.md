@@ -123,8 +123,12 @@ fires at exactly the same second, and without the slack an hourly step on a 30 m
 tick would miss every other turn by a few seconds and run every 90 minutes.
 
 `ttw-run due` and `ttw-run now` exit 0 after a clean run, 3 when another run holds the
-lock, and 4 when the run finished but a step failed or the opsec gate held the network
-steps back.
+lock, and 4 when the run finished but a step failed, the opsec gate held the network
+steps back, or `TTW_OFFLINE` made the run skip them.
+
+With `TTW_OFFLINE=1` a run skips every network step with "skipped: TTW_OFFLINE is set"
+and does not run the opsec check; the steps stay due, the local steps run, and the
+daily brief lists the runs that collected nothing because of it.
 
 ## Python API
 

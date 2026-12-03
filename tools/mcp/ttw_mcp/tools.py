@@ -15,6 +15,7 @@ from pathlib import Path
 from ttw_core import USER_AGENT, paths, store
 from ttw_core.browser import BrowserUnavailable
 from ttw_core.browser import availability as browser_availability
+from ttw_core.offline import offline
 from ttw_core.timeutil import format_interval, parse_interval
 
 # helpers ----------------------------------------------------------------------------
@@ -87,13 +88,20 @@ def toolkit_status() -> str:
         "MEDIACLOUD_KEY": "propagation-tracer (optional)",
         "TTW_OPSEC_EXPECT": "domain-intel opsec check (optional)",
         "TTW_OPSEC_FORBID": "domain-intel opsec check (optional)",
+        "TTW_OFFLINE": "all tools: set to 1 to stop every request to any site",
     }
     cred_rows = [[k, v, "set" if os.environ.get(k) else "missing"] for k, v in creds.items()]
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return (
         f"# ttw-toolkit status ({now})\n\n"
         f"Data directory: {paths.data_dir()}\nUser agent: {USER_AGENT}\n"
-        f"Headless browser captures: {browser_availability()}\n\n"
+        f"Headless browser captures: {browser_availability()}\n"
+        + (
+            "Network: OFFLINE (TTW_OFFLINE is set): every tool that would contact a site "
+            "stops with an explanation.\n\n"
+            if offline()
+            else "Network: online (TTW_OFFLINE=1 would stop every request to any site).\n\n"
+        )
         + _table(["item", "count"], rows)
         + "\n\nCredentials (read from the environment, never stored):\n\n"
         + _table(["variable", "used by", "state"], cred_rows)
@@ -646,7 +654,10 @@ def runner_steps() -> str:
         ]
         for s in r.steps()
     ]
-    return f"Opsec gate: {r.gate()}\n\n" + _table(
+    head = f"Opsec gate: {r.gate()}"
+    if r.offline():
+        head += "\nTTW_OFFLINE is set: runs skip the network steps (they stay due) and the check."
+    return head + "\n\n" + _table(
         ["step", "state", "kind", "every", "args", "due", "last started (UTC)", "last outcome"], rows
     )
 

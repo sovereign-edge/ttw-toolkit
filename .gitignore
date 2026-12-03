@@ -21,5 +21,6 @@ data/manifests/
 data/exports/
 data/incoming/
 data/runner.lock
+data/locks/
 data/runner.log
 data/*.migrate.lock

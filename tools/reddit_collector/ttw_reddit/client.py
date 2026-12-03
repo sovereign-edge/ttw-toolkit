@@ -381,6 +381,8 @@ class FixtureClient:
 def _counting_requestor_class(counter: RequestCounter):
     import prawcore
 
+    from ttw_core.offline import Offline, offline
+
     class CountingRequestor(prawcore.Requestor):
         """prawcore's Requestor with the per-run cap applied before every HTTP request.
 
@@ -389,6 +391,8 @@ def _counting_requestor_class(counter: RequestCounter):
         """
 
         def request(self, *args, **kwargs):
+            if offline():
+                raise Offline("reddit.com")
             counter.hit()
             return super().request(*args, **kwargs)
 

@@ -3,6 +3,7 @@
 {% block content %}
 <h2>Schedule</h2>
 <p class="sub">The periodic steps in the order a run executes them. Network steps wait behind the opsec gate; local steps always run. One run at a time.</p>
+{% if offline %}<p class="flash warn">TTW_OFFLINE is set: a run skips every network step (they stay due) and does not run the opsec check. Local steps run as usual.</p>{% endif %}
 
 <div class="two">
 <div class="card">

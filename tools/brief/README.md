@@ -59,7 +59,8 @@ Routine volume (new posts, term matches, new items) is counted, not listed as a 
   captured (alert rules were never checked against those), Telegram channels with no
   readable preview
 - domain lookups that failed, grouped by source
-- runner steps that failed, and runs where the opsec gate held the network steps back
+- runner steps that failed, runs where the opsec gate held the network steps back,
+  and runs that skipped them because `TTW_OFFLINE` was set
 - a schedule that has been used before and has started nothing for a day
 - web app jobs that failed
 - a past day whose captures are in no evidence manifest, although a later manifest

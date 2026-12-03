@@ -15,6 +15,7 @@ from markdown_it import MarkdownIt
 from ttw_app import __version__
 from ttw_core import __version__ as core_version
 from ttw_core import paths, store
+from ttw_core.offline import offline
 from ttw_core.timeutil import now_iso, utcnow
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -63,6 +64,7 @@ def render(request: Request, template: str, **ctx):
     ctx.setdefault("version", __version__)
     ctx.setdefault("core_version", core_version)
     ctx.setdefault("active", template.split("/")[0])
+    ctx.setdefault("offline", offline())
     return templates.TemplateResponse(request, template, ctx)
 
 

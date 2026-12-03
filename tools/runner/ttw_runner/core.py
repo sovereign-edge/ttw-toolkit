@@ -22,6 +22,7 @@ from pathlib import Path
 
 from ttw_core import paths, store
 from ttw_core.fetch import Fetcher
+from ttw_core.offline import offline as offline_switch
 from ttw_core.timeutil import (
     format_interval,
     is_due,
@@ -37,6 +38,7 @@ GATE_STEP = "opsec-gate"
 GATE_POLICIES = ("fail", "warn", "off")
 OK, FAILED, SKIPPED = "ok", "failed", "skipped"
 HELD_BACK = "held back by the opsec gate"
+OFFLINE_SKIP = "skipped: TTW_OFFLINE is set"
 MAX_EVERY = 366 * 86400
 
 
@@ -81,8 +83,21 @@ class RunResult:
         )
 
     @property
+    def offline_skipped(self) -> int:
+        """Network steps not run because TTW_OFFLINE is set."""
+        return sum(
+            1
+            for s in self.steps
+            if s.status == SKIPPED and (s.result or "").startswith(OFFLINE_SKIP)
+        )
+
+    @property
     def needs_attention(self) -> bool:
-        return any(s.status == FAILED for s in self.steps) or self.held_back > 0
+        return (
+            any(s.status == FAILED for s in self.steps)
+            or self.held_back > 0
+            or self.offline_skipped > 0
+        )
 
     @property
     def nothing_due(self) -> bool:
@@ -133,6 +148,13 @@ class Runner:
 
     def now(self) -> datetime:
         return self._now or utcnow()
+
+    def offline(self) -> bool:
+        """TTW_OFFLINE is set and this runner's steps would use the real network. A
+        runner given a fetcher with its own transport (the tests) is not affected."""
+        if not offline_switch():
+            return False
+        return self._fetcher is None or getattr(self._fetcher, "guarded", True)
 
     # schedule ------------------------------------------------------------------------------
 
@@ -331,7 +353,10 @@ class Runner:
             result.run_id = int(cur.lastrowid)
             blocked_reason = None
             policy = self.gate()
-            if policy != "off" and any(s.network for s in selected):
+            if self.offline():
+                # nothing would reach the network anyway: no check, no steps that need it
+                blocked_reason = f"{OFFLINE_SKIP}; network steps stay due"
+            elif policy != "off" and any(s.network for s in selected):
                 gate_result = self._run_gate()
                 result.steps.append(gate_result)
                 self._record(result.run_id, gate_result)

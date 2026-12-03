@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from ttw_app.deps import data_dir, render, utc_now_label
 from ttw_core import USER_AGENT
 from ttw_core.browser import availability as browser_availability
-from ttw_core.fetch import DEFAULT_INTERVAL
+from ttw_core.fetch import DEFAULT_INTERVAL, default_fetcher
 
 router = APIRouter()
 
@@ -24,6 +24,7 @@ CREDS = [
     ("MEDIACLOUD_KEY", "propagation-tracer (optional provider)"),
     ("TTW_OPSEC_EXPECT", "domain-intel opsec check (expected exit network substrings)"),
     ("TTW_OPSEC_FORBID", "domain-intel opsec check (forbidden exit network substrings)"),
+    ("TTW_OFFLINE", "all tools: 1 stops every request to any site (kill switch)"),
     ("TTW_DATA_DIR", "all tools (optional override)"),
 ]
 
@@ -72,6 +73,7 @@ def settings_page(request: Request):
         user_agent=USER_AGENT,
         browser=str(browser_availability()),
         rate=DEFAULT_INTERVAL,
+        limiter_note=getattr(default_fetcher().limiter, "degraded", None),
         time_label=utc_now_label(),
         creds=[(var, tool, bool(os.environ.get(var))) for var, tool in CREDS],
         installed=installed,

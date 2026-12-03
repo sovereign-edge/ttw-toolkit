@@ -91,6 +91,9 @@ What a browser capture does not do:
   it can be inspected, so the first hop of a redirect to another site still goes out.
 - Its text differs from the server HTML at embeds, like a browser-saved copy (see the
   caveat below), so a diff between a fetch and a browser capture shows that.
+- With `TTW_OFFLINE=1` it renders loopback addresses only, and aborts every request the
+  page makes to anywhere else. Chrome's own background traffic is outside the toolkit's
+  control; headless Playwright turns most of it off.
 
 What is stored is what the reader ended on. A page that replaces itself after loading
 (a script or a meta refresh sending the reader on) is recorded with the address, status

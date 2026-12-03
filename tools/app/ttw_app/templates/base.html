@@ -23,6 +23,7 @@
   <div class="foot">local only, {{ now_utc }}<br>app {{ version }}, core {{ core_version }}</div>
 </nav>
 <main>
+  {% if offline %}<div class="flash warn">Offline: TTW_OFFLINE is set, so nothing here sends a request to any site. Network actions stop with an explanation, and scheduled runs skip their network steps. Unset it in the environment or the repo's .env and restart the app to collect again.</div>{% endif %}
   {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
   {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
   {% block content %}{% endblock %}
