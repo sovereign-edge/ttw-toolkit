@@ -18,8 +18,8 @@ quit and reopen Claude:
 {
   "mcpServers": {
     "ttw-toolkit": {
-      "command": "/Users/user/.local/bin/uv",
-      "args": ["--directory", "/Users/user/claude/ttw-toolkit", "run", "ttw-mcp"]
+      "command": "/path/to/uv",
+      "args": ["--directory", "/path/to/ttw-toolkit", "run", "ttw-mcp"]
     }
   }
 }
